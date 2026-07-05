@@ -262,6 +262,9 @@
   color: var(--cor-texto-principal);
   letter-spacing: -0.01em;
   transition: color var(--transicao-media);
+  display: flex;
+  align-items: center;
+  gap: var(--esp-2);
 }
 
 .dash-vazio {
@@ -270,6 +273,17 @@
   padding: var(--esp-4) 0;
   text-align: center;
   transition: color var(--transicao-media);
+}
+
+.dash-secao-titulo svg {
+  width: 20px;
+  height: 20px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex-shrink: 0;
 }
 
 
