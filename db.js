@@ -21,6 +21,19 @@
  *    para reenviar automaticamente na próxima vez que o app abrir com
  *    conexão disponível.
  *
+ *  CORREÇÃO (bug "DataError: Failed to execute 'only' on 'IDBKeyRange'"):
+ *    `usuarios.listarTodos()` usava IDBKeyRange.only(true) sobre o
+ *    índice 'por_ativo', cujo campo (`ativo`) é um booleano. O
+ *    IndexedDB NÃO aceita boolean como chave válida em um KeyRange
+ *    (apenas string, number, Date e Array são chaves válidas), então
+ *    a chamada lançava DataError sempre que um gestor (root/diretor/
+ *    associado) abria uma escala — tela-escala.js chama esse método
+ *    para listar membros disponíveis para alocação.
+ *    A correção varre a store inteira via cursor (sem KeyRange) e
+ *    filtra `ativo !== false` em JavaScript. Isso também é retro-
+ *    compatível com registros já gravados como `ativo: true/false`
+ *    (booleano), sem precisar de migração de versão do banco.
+ *
  *  API exportada (todas as funções retornam Promises):
  *    DB.abrirConexao()
  *    DB.limparDadosAntigos()
@@ -275,9 +288,21 @@ const usuarios = {
       })
     );
   },
+  /**
+   * Lista todos os usuários ativos, ordenados por nome.
+   *
+   * CORREÇÃO: antes usava `IDBKeyRange.only(true)` sobre o índice
+   * 'por_ativo'. O IndexedDB não aceita valores booleanos como chave
+   * de KeyRange (DataError). Agora varremos a store inteira via
+   * cursor (sem range) e filtramos em JavaScript — funciona tanto
+   * para registros com `ativo` booleano quanto numérico, sem exigir
+   * migração de versão do banco.
+   */
   async listarTodos() {
-    const todos = await listarViaCursor('usuarios', 'por_ativo', IDBKeyRange.only(true));
-    return todos.sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+    const todos = await listarViaCursor('usuarios');
+    return todos
+      .filter(u => u.ativo !== false)
+      .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
   },
   listarPorPapel(papel) {
     return listarViaCursor('usuarios', 'por_papel', IDBKeyRange.only(papel));
