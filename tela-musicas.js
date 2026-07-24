@@ -104,18 +104,57 @@ function debounce(fn, ms) {
   };
 }
 
+/**
+ * Artistas/canais fortemente associados ao repertório adventista
+ * (CD Jovem, Hinário, Ministério Jovem) — usados para PRIORIZAR
+ * (não filtrar) resultados da busca externa. A iTunes Search API é
+ * genérica e não sabe o que é "adventista"; esta lista é uma
+ * heurística client-side para colocar esses resultados no topo,
+ * já que eles são a maioria do repertório real das igrejas.
+ */
+const ARTISTAS_PRIORITARIOS = Object.freeze([
+  'novo tempo',
+  'adoradores',
+  'adoradores novo tempo',
+  'menos um',
+  'prisma brasil',
+  'novo tom',
+  'ministério jovem',
+  'ministerio jovem',
+  'igreja adventista',
+  'iasd',
+]);
+
+/**
+ * Verifica se um nome de artista corresponde a algum canal/coletânea
+ * associado ao repertório adventista.
+ * @param {string} nomeArtista
+ * @returns {boolean}
+ */
+function _ehArtistaPrioritario(nomeArtista = '') {
+  const normalizado = nomeArtista.toLowerCase();
+  return ARTISTAS_PRIORITARIOS.some(termo => normalizado.includes(termo));
+}
+
 async function buscarNaAPI(termo) {
   if (!termo || termo.trim().length < 3) return [];
   const url = `${API_ITUNES}?term=${encodeURIComponent(termo)}&entity=song&limit=8&country=BR`;
   try {
     const res  = await fetch(url);
     const json = await res.json();
-    return (json.results ?? []).map(r => ({
+    const resultados = (json.results ?? []).map(r => ({
       titulo:  r.trackName  ?? '',
       artista: r.artistName ?? '',
       // artworkUrl100 é maior/mais nítida; artworkUrl60 como reserva.
       capa:    r.artworkUrl100 ?? r.artworkUrl60 ?? '',
+      prioritario: _ehArtistaPrioritario(r.artistName ?? ''),
     }));
+
+    // Reordena colocando os resultados prioritários primeiro, SEM
+    // descartar nenhum resultado — apenas muda a ordem de exibição.
+    // .sort é estável no JS moderno, então a ordem relativa original
+    // (relevância da própria iTunes) é preservada dentro de cada grupo.
+    return resultados.sort((a, b) => (a.prioritario === b.prioritario ? 0 : a.prioritario ? -1 : 1));
   } catch (e) {
     console.error('[tela-musicas] Erro iTunes API:', e);
     return [];
@@ -203,6 +242,9 @@ function renderizarSugestoes(container, resultados, aoSelecionar) {
         <span class="sugestao-titulo">${item.titulo}</span>
         <span class="sugestao-artista">${item.artista}</span>
       </div>
+      ${item.prioritario ? `
+        <span class="sugestao-selo" title="Repertório adventista">★</span>
+      ` : ''}
     `;
 
     // Fallback caso a URL da capa falhe (offline, 404, CORS, etc.)
@@ -351,10 +393,6 @@ function htmlFormMusica(musica = null) {
     'Cm','C#m','Dm','D#m','Em','Fm','F#m','Gm','G#m','Am','A#m','Bm',
   ]).map(t => `<option value="${t}"${t === (v.tom ?? '') ? ' selected' : ''}>${t}</option>`).join('');
 
-  const opcoesColecao = COLECOES
-    .map(c => `<option value="${c}"${c === (v.colecao ?? '') ? ' selected' : ''}>${c}</option>`)
-    .join('');
-
   return `
     <div class="modal-overlay" id="modal-musica" role="dialog"
       aria-modal="true" aria-labelledby="modal-musica-titulo">
@@ -405,11 +443,15 @@ function htmlFormMusica(musica = null) {
           </div>
 
           <div class="campo-grupo">
-            <label class="campo-label" for="fm-colecao">Coleção</label>
-            <select id="fm-colecao" name="colecao" class="cifra-tom-select">
-              <option value="">— Selecionar —</option>
-              ${opcoesColecao}
-            </select>
+            <label class="campo-label" for="fm-colecao-btn">Coleção</label>
+            <button type="button" id="fm-colecao-btn" class="campo-input select-custom-trigger"
+              aria-haspopup="listbox" aria-expanded="false">
+              <span id="fm-colecao-label">${v.colecao || '— Selecionar —'}</span>
+              <svg class="select-custom-seta" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <polyline points="6 9 12 15 18 9"/>
+              </svg>
+            </button>
+            <input type="hidden" id="fm-colecao" name="colecao" value="${v.colecao ?? ''}" />
             <span class="campo-dica">
               Ajuda a organizar e filtrar o catálogo (Hinário, CD Jovem, etc.).
             </span>
@@ -611,6 +653,97 @@ function _vincularListaEventos(container) {
   });
 }
 
+/** Referência ao listener de "fechar ao clicar fora" do dropdown de
+ *  Coleção, para não acumular um por cada abertura do modal. */
+let _listenerFecharColecaoDropdown = null;
+
+/**
+ * Inicializa o dropdown customizado do campo "Coleção", que substitui
+ * um <select> nativo. Um <select> nativo dentro de um modal, perto do
+ * fim da tela, pode abrir sua lista de opções parcialmente fora da
+ * viewport — o navegador não garante reposicionamento automático.
+ * Esse componente calcula a posição via getBoundingClientRect() e
+ * sempre encaixa dentro da tela, abrindo para cima quando não há
+ * espaço suficiente embaixo.
+ */
+function _inicializarSelectColecao() {
+  const btn    = document.getElementById('fm-colecao-btn');
+  const label  = document.getElementById('fm-colecao-label');
+  const hidden = document.getElementById('fm-colecao');
+  if (!btn || !hidden) return;
+
+  let lista = null;
+
+  const fechar = () => {
+    lista?.remove();
+    lista = null;
+    btn.setAttribute('aria-expanded', 'false');
+  };
+
+  btn.addEventListener('click', () => {
+    if (lista) { fechar(); return; }
+
+    lista = document.createElement('ul');
+    lista.className = 'select-custom-lista';
+    lista.setAttribute('role', 'listbox');
+    lista.setAttribute('aria-label', 'Selecionar coleção');
+
+    ['', ...COLECOES].forEach(op => {
+      const li = document.createElement('li');
+      li.className = 'select-custom-item' + (op === hidden.value ? ' select-custom-item-ativo' : '');
+      li.setAttribute('role', 'option');
+      li.tabIndex = 0;
+      li.textContent = op || '— Selecionar —';
+      const selecionar = () => {
+        hidden.value = op;
+        if (label) label.textContent = op || '— Selecionar —';
+        fechar();
+      };
+      li.addEventListener('click', selecionar);
+      li.addEventListener('keydown', ev => {
+        if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); selecionar(); }
+      });
+      lista.appendChild(li);
+    });
+
+    document.body.appendChild(lista);
+
+    // Posiciona sempre dentro da viewport — abre para cima se não
+    // houver espaço suficiente embaixo do botão.
+    const rectBtn      = btn.getBoundingClientRect();
+    const alturaLista  = Math.min(lista.scrollHeight, 240);
+    const espacoAbaixo = window.innerHeight - rectBtn.bottom;
+    const abrirParaCima = espacoAbaixo < (alturaLista + 12) && rectBtn.top > alturaLista;
+
+    lista.style.position  = 'fixed';
+    lista.style.left      = `${rectBtn.left}px`;
+    lista.style.width     = `${rectBtn.width}px`;
+    lista.style.maxHeight = '240px';
+
+    if (abrirParaCima) {
+      lista.style.top    = 'auto';
+      lista.style.bottom = `${window.innerHeight - rectBtn.top + 6}px`;
+    } else {
+      lista.style.top    = `${rectBtn.bottom + 6}px`;
+      lista.style.bottom = 'auto';
+    }
+
+    btn.setAttribute('aria-expanded', 'true');
+  });
+
+  // Remove o listener de uma abertura anterior do modal antes de
+  // registrar um novo (evita acumular listeners no document).
+  if (_listenerFecharColecaoDropdown) {
+    document.removeEventListener('click', _listenerFecharColecaoDropdown);
+  }
+  _listenerFecharColecaoDropdown = (ev) => {
+    if (!lista) return;
+    if (btn.contains(ev.target) || lista.contains(ev.target)) return;
+    fechar();
+  };
+  document.addEventListener('click', _listenerFecharColecaoDropdown);
+}
+
 function _abrirModal(tela, musica) {
   document.getElementById('modal-musica')?.remove();
   tela.insertAdjacentHTML('beforeend', htmlFormMusica(musica));
@@ -625,8 +758,9 @@ function _abrirModal(tela, musica) {
   document.getElementById('btn-cancelar-musica')?.addEventListener('click', fechar);
   modal.addEventListener('click', ev => { if (ev.target === modal) fechar(); });
 
-  // Inicializa busca externa após o modal estar no DOM
+  // Inicializa busca externa e o dropdown customizado de Coleção
   inicializarBuscaAPI();
+  _inicializarSelectColecao();
 
   // Abre uma busca no Cifra Club em nova aba, usando título+autor já
   // preenchidos. Não baixa nem reproduz nenhum conteúdo automatica-

@@ -942,22 +942,17 @@
 }
 
 /* ── Dropdown de sugestões de busca externa (iTunes) ──────────────
-   CORREÇÃO: essas classes eram geradas dinamicamente por
-   tela-musicas.js (renderizarSugestoes) mas nunca tiveram CSS
-   próprio — renderizavam como <ul><li> padrão do navegador, sem
-   posicionamento, card ou truncamento de texto, ficando
-   "embolado" e sobreposto ao restante do formulário (especialmente
-   visível no mobile, com títulos/artistas longos quebrando em
-   várias linhas soltas). Agora é um dropdown flutuante, ancorado
-   ao .campo-input-wrapper (que já tem position:relative), com
-   truncamento de texto e destaque de hover no desktop. */
+   Refatoração: cada item agora é um card flexível (thumbnail 48x48
+   + título/artista empilhados), com truncamento de texto e hover
+   visível — substituindo a listagem sem estilo (bullets HTML puros)
+   que ficava "embolada", especialmente em telas estreitas. */
 .busca-sugestoes {
   position: absolute;
   top: calc(100% + 6px);
   left: 0;
   right: 0;
   z-index: var(--z-modal);
-  max-height: 240px;
+  max-height: 280px;
   overflow-y: auto;
   list-style: none;
   margin: 0;
@@ -969,14 +964,15 @@
   -webkit-overflow-scrolling: touch;
 }
 
+/* 1. Estrutura flexbox do card de resultado */
 .busca-sugestao-item {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: var(--esp-3);
+  align-items: center;
+  gap: 12px;
+  padding: 8px;
   border-radius: var(--raio-sm);
   cursor: pointer;
-  transition: background-color var(--transicao-rapida);
+  transition: background-color 0.2s ease;
   -webkit-tap-highlight-color: transparent;
 }
 
@@ -984,9 +980,34 @@
   margin-bottom: 2px;
 }
 
+/* 4. Hover no desktop — clareia sutilmente o fundo do card.
+   Usamos var(--cor-hover) em vez de um rgba fixo porque o app
+   troca de tema (claro/escuro) e essa variável já se adapta aos
+   dois — no tema escuro ela se comporta como um branco translúcido
+   sutil (equivalente ao rgba(255,255,255,0.05) pedido). */
 .busca-sugestao-item:hover,
 .busca-sugestao-item:focus-visible {
   background-color: var(--cor-hover);
+}
+
+/* 2. Thumbnail — tamanho fixo, cantos arredondados, sem distorcer */
+.sugestao-capa {
+  width: 48px;
+  height: 48px;
+  min-width: 48px;
+  border-radius: 8px;
+  object-fit: cover;
+  background-color: var(--cor-fundo-alt);
+  flex-shrink: 0;
+}
+
+/* 3. Hierarquia de texto — título em destaque, artista mutado */
+.sugestao-texto {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
 }
 
 .sugestao-titulo {
@@ -1006,6 +1027,77 @@
   overflow: hidden;
   text-overflow: ellipsis;
   transition: color var(--transicao-media);
+}
+
+/* Selo de destaque para resultados priorizados (repertório
+   adventista: CD Jovem, Hinário, Ministério Jovem, etc.) */
+.sugestao-selo {
+  flex-shrink: 0;
+  font-size: var(--texto-md);
+  color: var(--cor-marca-acento);
+  line-height: 1;
+}
+
+/* ── Dropdown customizado (ex: campo "Coleção") ───────────────────
+   CORREÇÃO: o <select> nativo, dentro de um modal perto do fim da
+   tela, podia abrir sua lista de opções parcialmente fora da
+   viewport — o navegador não garante reposicionamento. Este
+   componente (botão + lista posicionada via JS com
+   getBoundingClientRect) sempre encaixa dentro da tela, abrindo
+   para cima quando falta espaço embaixo. */
+.select-custom-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--esp-2);
+  cursor: pointer;
+  text-align: left;
+  width: 100%;
+}
+
+.select-custom-seta {
+  width: 16px;
+  height: 16px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  color: var(--cor-texto-terciario);
+  flex-shrink: 0;
+}
+
+.select-custom-lista {
+  position: fixed;
+  z-index: var(--z-toast);
+  overflow-y: auto;
+  list-style: none;
+  margin: 0;
+  padding: var(--esp-1);
+  background-color: var(--cor-superfice-elevada);
+  border: 1px solid var(--cor-borda);
+  border-radius: var(--raio-md);
+  box-shadow: var(--sombra-forte);
+  -webkit-overflow-scrolling: touch;
+}
+
+.select-custom-item {
+  padding: var(--esp-3);
+  border-radius: var(--raio-sm);
+  font-size: var(--texto-sm);
+  color: var(--cor-texto-principal);
+  cursor: pointer;
+  transition: background-color var(--transicao-rapida);
+}
+
+.select-custom-item:hover,
+.select-custom-item:focus-visible {
+  background-color: var(--cor-hover);
+}
+
+.select-custom-item-ativo {
+  color: var(--cor-marca-primaria);
+  font-weight: 600;
 }
 
 
