@@ -3,48 +3,22 @@
  *  7° TOM — db.js
  *  Camada de abstração do IndexedDB (Offline-First)
  *
- *  Stores (tabelas):
- *    usuarios    → membros da equipe (CPF como keyPath)
- *    musicas     → catálogo de músicas com cifra e tom
- *    escalas     → cada culto/ensaio com sua lista de músicas
- *    alocacoes   → quem está em qual escala (N:N)
- *    eventos     → ensaios extras e eventos especiais
- *    respostas   → confirmações voluntárias de presença em eventos extras
- *    config      → configurações locais do app (chave-valor)
- *
- *  SINCRONIZAÇÃO (musicas):
- *    A tabela `musicas` do Supabase (via RPC listar_musicas_por_path /
- *    salvar_musica) é a FONTE DE VERDADE, compartilhada entre todos os
- *    dispositivos do mesmo path. O IndexedDB local funciona como cache
- *    offline: espelha o que veio do servidor e guarda localmente (com
- *    a flag pendenteSync=true) qualquer gravação feita sem internet,
- *    para reenviar automaticamente na próxima vez que o app abrir com
- *    conexão disponível.
+ *  SINCRONIZAÇÃO COMPLETA (NOVO):
+ *    Antes, só `musicas` sincronizava de verdade com o Supabase.
+ *    `escalas`, `alocacoes` e `eventos`/`respostas` viviam só no
+ *    IndexedDB local — cada aparelho era uma ilha. Agora todas essas
+ *    stores têm o mesmo padrão de sincronização (sincronizarDeRemoto
+ *    / salvarRemoto / sincronizarPendentes), espelhando as novas
+ *    tabelas e RPCs criadas no Supabase (listar_escalas_por_path,
+ *    salvar_escala, salvar_alocacao, remover_alocacao,
+ *    listar_eventos_por_path, salvar_evento, salvar_resposta,
+ *    remover_resposta). `musicas` também ganhou o campo `colecao`
+ *    (Hinário/CD Jovem) propagado de ponta a ponta.
  *
  *  CORREÇÃO (bug "DataError: Failed to execute 'only' on 'IDBKeyRange'"):
- *    `usuarios.listarTodos()` usava IDBKeyRange.only(true) sobre o
- *    índice 'por_ativo', cujo campo (`ativo`) é um booleano. O
- *    IndexedDB NÃO aceita boolean como chave válida em um KeyRange
- *    (apenas string, number, Date e Array são chaves válidas), então
- *    a chamada lançava DataError sempre que um gestor (root/diretor/
- *    associado) abria uma escala — tela-escala.js chama esse método
- *    para listar membros disponíveis para alocação.
- *    A correção varre a store inteira via cursor (sem KeyRange) e
- *    filtra `ativo !== false` em JavaScript. Isso também é retro-
- *    compatível com registros já gravados como `ativo: true/false`
- *    (booleano), sem precisar de migração de versão do banco.
- *
- *  API exportada (todas as funções retornam Promises):
- *    DB.abrirConexao()
- *    DB.limparDadosAntigos()
- *    DB.usuarios.{buscarPorCPF, salvar, listarTodos, listarPorPapel, remover}
- *    DB.musicas.{buscarPorId, salvar, listarTodas, buscarPorTitulo, remover,
- *                sincronizarDeRemoto, salvarRemoto, sincronizarPendentes}
- *    DB.escalas.{buscarPorId, salvar, listarPorPeriodo, listarFuturas, remover}
- *    DB.alocacoes.{salvar, buscarPorEscala, buscarPorUsuario, remover}
- *    DB.eventos.{salvar, buscarPorId, listarFuturos, remover}
- *    DB.respostas.{salvar, buscarPorEvento, buscarPorUsuario, remover}
- *    DB.config.{get, set, remover}
+ *    `usuarios.listarTodos()` usava IDBKeyRange.only(true) sobre um
+ *    índice booleano — IndexedDB não aceita boolean como chave.
+ *    Corrigido varrendo a store via cursor e filtrando em JS.
  * ═══════════════════════════════════════════════════════════════════
  */
 
@@ -225,8 +199,6 @@ async function listarViaCursor(nomeStore, nomeIndice = null, range = null) {
 
 /* ═══════════════════════════════════════════════════════════════════
    ■ GARBAGE COLLECTOR LOCAL
-   Remove escalas e eventos com mais de 2 dias para liberar espaço.
-   Chamada silenciosa — erros são logados mas nunca propagados.
 ═══════════════════════════════════════════════════════════════════ */
 function _dataLimite(dias) {
   const d = new Date();
@@ -240,7 +212,7 @@ async function _limparStore(nomeStore, nomeIndice, limite) {
     const tx     = db.transaction(nomeStore, 'readwrite');
     const store  = tx.objectStore(nomeStore);
     const indice = store.index(nomeIndice);
-    const range  = IDBKeyRange.upperBound(limite, true); // exclusive
+    const range  = IDBKeyRange.upperBound(limite, true);
     const req    = indice.openCursor(range);
     let removidos = 0;
     req.onsuccess = (ev) => {
@@ -288,16 +260,6 @@ const usuarios = {
       })
     );
   },
-  /**
-   * Lista todos os usuários ativos, ordenados por nome.
-   *
-   * CORREÇÃO: antes usava `IDBKeyRange.only(true)` sobre o índice
-   * 'por_ativo'. O IndexedDB não aceita valores booleanos como chave
-   * de KeyRange (DataError). Agora varremos a store inteira via
-   * cursor (sem range) e filtramos em JavaScript — funciona tanto
-   * para registros com `ativo` booleano quanto numérico, sem exigir
-   * migração de versão do banco.
-   */
   async listarTodos() {
     const todos = await listarViaCursor('usuarios');
     return todos
@@ -327,7 +289,7 @@ const musicas = {
     const agora = new Date().toISOString();
     return executar('musicas', 'readwrite', (tx) =>
       tx.objectStore('musicas').put({
-        autor: '', tom: '', cifra: '', urlPartitura: '', tags: [],
+        autor: '', tom: '', cifra: '', urlPartitura: '', tags: [], colecao: '',
         pendenteSync: false, remotoId: null,
         ...musica,
         atualizadoEm: agora,
@@ -352,18 +314,10 @@ const musicas = {
     );
   },
 
-  /* ── SINCRONIZAÇÃO COM SUPABASE (fonte de verdade por path) ────
-     Corrige o bug de "armazenamento ilhado": antes disso, o
-     IndexedDB local era a ÚNICA fonte de dados, então cada
-     aparelho via só as músicas que ele mesmo tinha criado.
-     Agora, sempre que a tela de músicas abre (com internet), o app
-     baixa a lista atual do Supabase e sobrescreve o cache local. */
-
   /**
    * Busca a lista de músicas do path no Supabase e espelha no
-   * IndexedDB local (cache offline). Se não houver rede, retorna
-   * null e quem chamou deve usar listarTodas() (cache existente).
-   * @param {string} path — ex: 'brasil.rj.rio_das_ostras'
+   * IndexedDB local. Sem rede, retorna null (cache local segue valendo).
+   * @param {string} path
    * @returns {Promise<Array|null>}
    */
   async sincronizarDeRemoto(path) {
@@ -398,6 +352,7 @@ const musicas = {
           cifra:        remota.cifra ?? '',
           urlPartitura: remota.url_partitura ?? '',
           tags:         remota.tags ?? [],
+          colecao:      remota.colecao ?? '',
           path:         remota.path,
           remotoId:     Number(remota.id),
           pendenteSync: false,
@@ -414,58 +369,76 @@ const musicas = {
   },
 
   /**
-   * Salva uma música no Supabase (criação ou edição) e espelha o
-   * resultado no IndexedDB. Sem internet, salva só localmente com
-   * pendenteSync=true para reenviar depois.
-   * @param {Object} musica — dados do formulário (pode ter remotoId se for edição)
+   * Salva uma música no Supabase (criação ou edição) e espelha no
+   * IndexedDB. Sem internet, salva só localmente com pendenteSync=true.
+   *
+   * CORREÇÃO (colisão de ID local × remoto): registros criados antes
+   * de sincronizar usam um ID temporário NEGATIVO — os IDs reais do
+   * Supabase (bigint identity) são sempre positivos, então um ID
+   * negativo nunca pode colidir com um registro remoto de outra
+   * música, mesmo em bancos recém-criados onde a numeração remota
+   * começa do 1 (o mesmo valor que o autoIncrement local também usa
+   * para o primeiro registro). Sem essa proteção, dois registros
+   * completamente diferentes podiam acabar com o mesmo `id` e um
+   * sobrescrevia o outro via `put()` — foi o que causou uma música
+   * já cadastrada "sumir" ao sincronizar uma música nova.
+   * @param {Object} musica
    * @param {string} path
    * @returns {Promise<{ ok: boolean, musica: Object }>}
    */
   async salvarRemoto(musica, path) {
+    const idTemporario = musica.id ?? -Date.now();
+    const musicaComId  = { ...musica, id: idTemporario };
+
     if (!path) {
-      const salvaLocal = await this.salvar(musica);
+      const salvaLocal = await this.salvar(musicaComId);
       return { ok: false, musica: salvaLocal };
     }
 
     try {
       const { data, error } = await supabase.rpc('salvar_musica', {
-        titulo_input:        musica.titulo,
+        titulo_input:        musicaComId.titulo,
         path_input:          path,
-        musica_id_input:     musica.remotoId ?? null,
-        autor_input:         musica.autor ?? '',
-        tom_input:           musica.tom ?? '',
-        cifra_input:         musica.cifra ?? '',
-        url_partitura_input: musica.urlPartitura ?? '',
-        tags_input:          musica.tags ?? [],
+        musica_id_input:     musicaComId.remotoId ?? null,
+        autor_input:         musicaComId.autor ?? '',
+        tom_input:           musicaComId.tom ?? '',
+        cifra_input:         musicaComId.cifra ?? '',
+        url_partitura_input: musicaComId.urlPartitura ?? '',
+        tags_input:          musicaComId.tags ?? [],
+        colecao_input:       musicaComId.colecao ?? '',
       });
 
       if (error) throw error;
+      const linha = Array.isArray(data) ? data[0] : data;
+      if (!linha) throw new Error('Resposta vazia do servidor.');
 
+      const idFinal = Number(linha.id);
       const salva = {
-        ...musica,
-        id:           Number(data.id),
-        remotoId:     Number(data.id),
+        ...musicaComId,
+        id:           idFinal,
+        remotoId:     idFinal,
         pendenteSync: false,
-        path:         data.path,
-        atualizadoEm: data.atualizado_em,
-        criadoEm:     data.criado_em,
+        colecao:      linha.colecao ?? musicaComId.colecao ?? '',
+        path:         linha.path,
+        atualizadoEm: linha.atualizado_em,
+        criadoEm:     linha.criado_em,
       };
       await this.salvar(salva);
+
+      // Limpa o registro órfão do ID temporário, se o ID mudou
+      if (idTemporario !== idFinal) {
+        await this.remover(idTemporario).catch(() => {});
+      }
+
       return { ok: true, musica: salva };
 
     } catch (e) {
       console.warn('[DB 7° Tom] Sem conexão — música salva só localmente, será sincronizada depois:', e.message);
-      const salvaLocal = await this.salvar({ ...musica, path, pendenteSync: true });
+      const salvaLocal = await this.salvar({ ...musicaComId, path, pendenteSync: true });
       return { ok: false, musica: salvaLocal };
     }
   },
 
-  /**
-   * Reenvia ao Supabase todas as músicas locais marcadas como
-   * pendentes (criadas/editadas offline). Chamado automaticamente
-   * ao reabrir a tela de músicas com conexão disponível.
-   * @param {string} path
-   */
   async sincronizarPendentes(path) {
     if (!path) return;
     const todas     = await this.listarTodas();
@@ -490,6 +463,7 @@ const escalas = {
     return executar('escalas', 'readwrite', (tx) =>
       tx.objectStore('escalas').put({
         tipoCulto: null, titulo: '', musicaIds: [], observacoes: '',
+        pendenteSync: false, remotoId: null,
         ...escala,
         atualizadoEm: agora,
         criadoEm: escala.criadoEm || agora,
@@ -508,6 +482,139 @@ const escalas = {
     return executar('escalas', 'readwrite', (tx) =>
       tx.objectStore('escalas').delete(id)
     );
+  },
+
+  /**
+   * Baixa as escalas (com alocações embutidas) do Supabase e
+   * espelha em `escalas` + `alocacoes` locais. Mesma lógica de
+   * musicas.sincronizarDeRemoto.
+   * @param {string} path
+   * @returns {Promise<Array|null>}
+   */
+  async sincronizarDeRemoto(path) {
+    if (!path) return null;
+
+    let data, error;
+    try {
+      ({ data, error } = await supabase.rpc('listar_escalas_por_path', {
+        path_usuario: path,
+      }));
+    } catch (e) {
+      console.warn('[DB 7° Tom] Sem conexão — usando cache local de escalas.', e.message);
+      return null;
+    }
+
+    if (error) {
+      console.warn('[DB 7° Tom] Erro ao buscar escalas do Supabase:', error.message);
+      return null;
+    }
+
+    const db = await abrirConexao();
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(['escalas', 'alocacoes'], 'readwrite');
+      const storeEscalas   = tx.objectStore('escalas');
+      const storeAlocacoes = tx.objectStore('alocacoes');
+
+      (data ?? []).forEach(remota => {
+        const idNum = Number(remota.id);
+        storeEscalas.put({
+          id:           idNum,
+          remotoId:     idNum,
+          tipo:         remota.tipo,
+          tipoCulto:    remota.tipo_culto,
+          titulo:       remota.titulo,
+          dataISO:      remota.data_iso,
+          horaInicio:   remota.hora_inicio ?? '',
+          musicaIds:    (remota.musica_ids ?? []).map(Number),
+          observacoes:  remota.observacoes ?? '',
+          path:         remota.path,
+          pendenteSync: false,
+          criadoEm:     remota.criado_em,
+          atualizadoEm: remota.atualizado_em,
+        });
+
+        (remota.alocacoes ?? []).forEach(a => {
+          storeAlocacoes.put({
+            escalaId:    idNum,
+            cpf:         a.cpf,
+            instrumento: a.instrumento ?? '',
+            observacoes: a.observacoes ?? '',
+          });
+        });
+      });
+
+      tx.oncomplete = () => resolve();
+      tx.onerror    = () => reject(tx.error);
+    });
+
+    return data ?? [];
+  },
+
+  /**
+   * Salva (cria ou edita) uma escala no Supabase via RPC salvar_escala
+   * e espelha localmente. Offline: cai para gravação local com
+   * pendenteSync=true. Mesma proteção contra colisão de ID local ×
+   * remoto usada em musicas.salvarRemoto (ver comentário lá).
+   * @param {Object} escala
+   * @param {string} path
+   * @returns {Promise<{ ok: boolean, escala: Object }>}
+   */
+  async salvarRemoto(escala, path) {
+    const idTemporario = escala.id ?? -Date.now();
+    const escalaComId  = { ...escala, id: idTemporario };
+
+    if (!path) {
+      const salvaLocal = await this.salvar(escalaComId);
+      return { ok: false, escala: salvaLocal };
+    }
+
+    try {
+      const { data, error } = await supabase.rpc('salvar_escala', {
+        escala_id_input:   escalaComId.remotoId ?? null,
+        tipo_input:        escalaComId.tipo ?? 'culto',
+        tipo_culto_input:  escalaComId.tipoCulto ?? null,
+        titulo_input:      escalaComId.titulo ?? '',
+        data_iso_input:    escalaComId.dataISO,
+        hora_inicio_input: escalaComId.horaInicio ?? '',
+        musica_ids_input:  escalaComId.musicaIds ?? [],
+        observacoes_input: escalaComId.observacoes ?? '',
+        path_input:        path,
+      });
+
+      if (error) throw error;
+      const linha = Array.isArray(data) ? data[0] : data;
+      if (!linha?.id) throw new Error('Resposta vazia do servidor.');
+
+      const idFinal = Number(linha.id);
+      const salva = {
+        ...escalaComId,
+        id:           idFinal,
+        remotoId:     idFinal,
+        pendenteSync: false,
+        path,
+      };
+      await this.salvar(salva);
+
+      if (idTemporario !== idFinal) {
+        await this.remover(idTemporario).catch(() => {});
+      }
+
+      return { ok: true, escala: salva };
+
+    } catch (e) {
+      console.warn('[DB 7° Tom] Sem conexão — escala salva só localmente, será sincronizada depois:', e.message);
+      const salvaLocal = await this.salvar({ ...escalaComId, path, pendenteSync: true });
+      return { ok: false, escala: salvaLocal };
+    }
+  },
+
+  async sincronizarPendentes(path) {
+    if (!path) return;
+    const todas     = await listarViaCursor('escalas');
+    const pendentes = todas.filter(e => e.pendenteSync);
+    for (const escala of pendentes) {
+      await this.salvarRemoto(escala, path);
+    }
   },
 };
 
@@ -535,6 +642,59 @@ const alocacoes = {
       tx.objectStore('alocacoes').delete([escalaId, cpf])
     );
   },
+
+  /**
+   * Salva uma alocação no Supabase (salvar_alocacao) e espelha
+   * localmente. Requer que a escala já tenha um remotoId (ou seja,
+   * já esteja sincronizada) — senão, salva só localmente.
+   * @param {{escalaId:number, cpf:string, instrumento?:string, observacoes?:string}} alocacao
+   * @param {number} escalaRemotoId
+   * @returns {Promise<{ok: boolean}>}
+   */
+  async salvarRemoto(alocacao, escalaRemotoId) {
+    if (!escalaRemotoId) {
+      await this.salvar(alocacao);
+      return { ok: false };
+    }
+    try {
+      const { error } = await supabase.rpc('salvar_alocacao', {
+        escala_id_input:    escalaRemotoId,
+        usuario_cpf_input:  alocacao.cpf,
+        instrumento_input:  alocacao.instrumento ?? '',
+        observacoes_input:  alocacao.observacoes ?? '',
+      });
+      if (error) throw error;
+      await this.salvar(alocacao);
+      return { ok: true };
+    } catch (e) {
+      console.warn('[DB 7° Tom] Sem conexão — alocação salva só localmente:', e.message);
+      await this.salvar(alocacao);
+      return { ok: false };
+    }
+  },
+
+  /**
+   * Remove uma alocação no Supabase (remover_alocacao) e local.
+   * @param {number} escalaId       — id local (para remoção local)
+   * @param {string} cpf
+   * @param {number} [escalaRemotoId] — id remoto, se sincronizado
+   * @returns {Promise<{ok: boolean}>}
+   */
+  async removerRemoto(escalaId, cpf, escalaRemotoId) {
+    await this.remover(escalaId, cpf);
+    if (!escalaRemotoId) return { ok: false };
+    try {
+      const { error } = await supabase.rpc('remover_alocacao', {
+        escala_id_input:   escalaRemotoId,
+        usuario_cpf_input: cpf,
+      });
+      if (error) throw error;
+      return { ok: true };
+    } catch (e) {
+      console.warn('[DB 7° Tom] Sem conexão ao remover alocação remota:', e.message);
+      return { ok: false };
+    }
+  },
 };
 
 /* ═══════════════════════════════════════════════════════════════════
@@ -546,6 +706,7 @@ const eventos = {
     return executar('eventos', 'readwrite', (tx) =>
       tx.objectStore('eventos').put({
         local: '', descricao: '', aberto: true,
+        pendenteSync: false, remotoId: null,
         ...evento,
         criadoEm: evento.criadoEm || agora,
       })
@@ -564,6 +725,158 @@ const eventos = {
     return executar('eventos', 'readwrite', (tx) =>
       tx.objectStore('eventos').delete(id)
     );
+  },
+
+  /**
+   * Baixa eventos (com respostas embutidas) do Supabase e espelha
+   * em `eventos` + `respostas` locais.
+   * @param {string} path
+   * @returns {Promise<Array|null>}
+   */
+  async sincronizarDeRemoto(path) {
+    if (!path) return null;
+
+    let data, error;
+    try {
+      ({ data, error } = await supabase.rpc('listar_eventos_por_path', {
+        path_usuario: path,
+      }));
+    } catch (e) {
+      console.warn('[DB 7° Tom] Sem conexão — usando cache local de eventos.', e.message);
+      return null;
+    }
+
+    if (error) {
+      console.warn('[DB 7° Tom] Erro ao buscar eventos do Supabase:', error.message);
+      return null;
+    }
+
+    const db = await abrirConexao();
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(['eventos', 'respostas'], 'readwrite');
+      const storeEventos   = tx.objectStore('eventos');
+      const storeRespostas = tx.objectStore('respostas');
+
+      (data ?? []).forEach(remoto => {
+        const idNum = Number(remoto.id);
+        storeEventos.put({
+          id:           idNum,
+          remotoId:     idNum,
+          tipo:         remoto.tipo,
+          titulo:       remoto.titulo,
+          dataISO:      remoto.data_iso,
+          horaInicio:   remoto.hora_inicio ?? '',
+          local:        remoto.local ?? '',
+          descricao:    remoto.descricao ?? '',
+          criadorCPF:   remoto.criador_cpf,
+          aberto:       remoto.aberto,
+          path:         remoto.path,
+          pendenteSync: false,
+          criadoEm:     remoto.criado_em,
+        });
+
+        (remoto.respostas ?? []).forEach(r => {
+          storeRespostas.put({
+            eventoId: idNum,
+            cpf:      r.cpf,
+            status:   r.status,
+            mensagem: r.mensagem ?? '',
+          });
+        });
+      });
+
+      tx.oncomplete = () => resolve();
+      tx.onerror    = () => reject(tx.error);
+    });
+
+    return data ?? [];
+  },
+
+  /**
+   * Cria um evento no Supabase (salvar_evento) e espelha localmente.
+   * Eventos não são editados depois de criados (só encerrados), por
+   * isso não há "atualização" aqui — só criação. Mesma proteção
+   * contra colisão de ID local × remoto usada em musicas.salvarRemoto.
+   * @param {Object} evento
+   * @param {string} path
+   * @returns {Promise<{ ok: boolean, evento: Object }>}
+   */
+  async salvarRemoto(evento, path) {
+    const idTemporario = evento.id ?? -Date.now();
+    const eventoComId  = { ...evento, id: idTemporario };
+
+    if (!path) {
+      const salvaLocal = await this.salvar(eventoComId);
+      return { ok: false, evento: salvaLocal };
+    }
+
+    try {
+      const { data, error } = await supabase.rpc('salvar_evento', {
+        tipo_input:        eventoComId.tipo,
+        titulo_input:      eventoComId.titulo,
+        data_iso_input:    eventoComId.dataISO,
+        hora_inicio_input: eventoComId.horaInicio ?? '',
+        local_input:       eventoComId.local ?? '',
+        descricao_input:   eventoComId.descricao ?? '',
+        criador_cpf_input: eventoComId.criadorCPF ?? null,
+        path_input:        path,
+      });
+
+      if (error) throw error;
+      const linha = Array.isArray(data) ? data[0] : data;
+      if (!linha?.id) throw new Error('Resposta vazia do servidor.');
+
+      const idFinal = Number(linha.id);
+      const salva = {
+        ...eventoComId,
+        id:           idFinal,
+        remotoId:     idFinal,
+        pendenteSync: false,
+        path,
+      };
+      await this.salvar(salva);
+
+      if (idTemporario !== idFinal) {
+        await this.remover(idTemporario).catch(() => {});
+      }
+
+      return { ok: true, evento: salva };
+
+    } catch (e) {
+      console.warn('[DB 7° Tom] Sem conexão — evento salvo só localmente:', e.message);
+      const salvaLocal = await this.salvar({ ...eventoComId, path, pendenteSync: true });
+      return { ok: false, evento: salvaLocal };
+    }
+  },
+
+  /**
+   * Encerra as inscrições de um evento (aberto=false) no Supabase e
+   * localmente.
+   * @param {Object} evento — precisa ter id local e remotoId (se sincronizado)
+   * @returns {Promise<{ok: boolean}>}
+   */
+  async encerrarRemoto(evento) {
+    await this.salvar({ ...evento, aberto: false });
+    if (!evento.remotoId) return { ok: false };
+    try {
+      const { error } = await supabase.rpc('encerrar_evento', {
+        evento_id_input: evento.remotoId,
+      });
+      if (error) throw error;
+      return { ok: true };
+    } catch (e) {
+      console.warn('[DB 7° Tom] Sem conexão ao encerrar evento remoto:', e.message);
+      return { ok: false };
+    }
+  },
+
+  async sincronizarPendentes(path) {
+    if (!path) return;
+    const todos     = await listarViaCursor('eventos');
+    const pendentes = todos.filter(e => e.pendenteSync);
+    for (const evento of pendentes) {
+      await this.salvarRemoto(evento, path);
+    }
   },
 };
 
@@ -590,6 +903,55 @@ const respostas = {
     return executar('respostas', 'readwrite', (tx) =>
       tx.objectStore('respostas').delete([eventoId, cpf])
     );
+  },
+
+  /**
+   * Salva uma resposta (RSVP) no Supabase e espelha localmente.
+   * Requer o remotoId do evento (se ele não estiver sincronizado
+   * ainda, salva só localmente).
+   * @param {{eventoId:number, cpf:string, status:string, mensagem?:string}} resposta
+   * @param {number} eventoRemotoId
+   * @returns {Promise<{ok: boolean}>}
+   */
+  async salvarRemoto(resposta, eventoRemotoId) {
+    await this.salvar(resposta);
+    if (!eventoRemotoId) return { ok: false };
+    try {
+      const { error } = await supabase.rpc('salvar_resposta', {
+        evento_id_input:   eventoRemotoId,
+        usuario_cpf_input: resposta.cpf,
+        status_input:      resposta.status,
+        mensagem_input:    resposta.mensagem ?? '',
+      });
+      if (error) throw error;
+      return { ok: true };
+    } catch (e) {
+      console.warn('[DB 7° Tom] Sem conexão — resposta salva só localmente:', e.message);
+      return { ok: false };
+    }
+  },
+
+  /**
+   * Remove uma resposta no Supabase e localmente.
+   * @param {number} eventoId
+   * @param {string} cpf
+   * @param {number} [eventoRemotoId]
+   * @returns {Promise<{ok: boolean}>}
+   */
+  async removerRemoto(eventoId, cpf, eventoRemotoId) {
+    await this.remover(eventoId, cpf);
+    if (!eventoRemotoId) return { ok: false };
+    try {
+      const { error } = await supabase.rpc('remover_resposta', {
+        evento_id_input:   eventoRemotoId,
+        usuario_cpf_input: cpf,
+      });
+      if (error) throw error;
+      return { ok: true };
+    } catch (e) {
+      console.warn('[DB 7° Tom] Sem conexão ao remover resposta remota:', e.message);
+      return { ok: false };
+    }
   },
 };
 
