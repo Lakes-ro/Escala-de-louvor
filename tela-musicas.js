@@ -52,6 +52,7 @@ const IC = Object.freeze({
   busca:  `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>`,
   seta:   `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>`,
   check:  `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>`,
+  lixo:   `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>`,
 });
 
 /**
@@ -379,6 +380,10 @@ function htmlCardMusica(musica) {
           data-id="${musica.id}" aria-label="Editar ${musica.titulo}">
           ${IC.editar}
         </button>
+        <button class="btn-icone btn-icone-perigoso btn-excluir-musica" type="button"
+          data-id="${musica.id}" aria-label="Excluir ${musica.titulo}">
+          ${IC.lixo}
+        </button>
       </div>
     </li>
   `;
@@ -650,6 +655,73 @@ function _vincularListaEventos(container) {
       const musica = await DB.musicas.buscarPorId(Number(btn.dataset.id));
       if (musica) _abrirModal(document.getElementById(ID_TELA), musica);
     });
+  });
+
+  container.querySelectorAll('.btn-excluir-musica').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const musica = await DB.musicas.buscarPorId(Number(btn.dataset.id));
+      if (musica) _abrirModalExcluirMusica(document.getElementById(ID_TELA), musica);
+    });
+  });
+}
+
+/**
+ * Modal de confirmação simples para excluir música do catálogo.
+ * Diferente da exclusão de usuários, não exige senha — remover uma
+ * música é uma ação de gestão de catálogo, não de conta/segurança.
+ * @param {Object} musica
+ */
+function htmlModalExcluirMusica(musica) {
+  return `
+    <div class="modal-overlay" id="modal-excluir-musica" role="dialog"
+      aria-modal="true" aria-labelledby="modal-excluir-musica-titulo">
+      <div class="modal-caixa" style="max-width:400px">
+        <div class="modal-cabecalho">
+          <h2 id="modal-excluir-musica-titulo">Excluir música</h2>
+          <button class="btn-icone" id="btn-fechar-excluir-musica"
+            type="button" aria-label="Fechar">${IC.fechar}</button>
+        </div>
+        <p style="font-size:var(--texto-sm);color:var(--cor-texto-secundario);margin-bottom:var(--esp-4)">
+          Tem certeza que deseja excluir <strong>${musica.titulo}</strong> do catálogo
+          compartilhado? Essa ação é permanente e afeta todas as igrejas que usam esse catálogo.
+        </p>
+        <div class="modal-rodape">
+          <button type="button" class="btn-secundario" id="btn-cancelar-excluir-musica">Cancelar</button>
+          <button type="button" class="btn-primario" id="btn-confirmar-excluir-musica"
+            style="background-color:var(--cor-erro)">
+            ${IC.lixo} Excluir definitivamente
+          </button>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function _abrirModalExcluirMusica(tela, musica) {
+  document.getElementById('modal-excluir-musica')?.remove();
+  tela.insertAdjacentHTML('beforeend', htmlModalExcluirMusica(musica));
+
+  const modal  = document.getElementById('modal-excluir-musica');
+  const fechar = () => modal.remove();
+
+  document.getElementById('btn-fechar-excluir-musica')?.addEventListener('click', fechar);
+  document.getElementById('btn-cancelar-excluir-musica')?.addEventListener('click', fechar);
+  modal.addEventListener('click', ev => { if (ev.target === modal) fechar(); });
+
+  document.getElementById('btn-confirmar-excluir-musica')?.addEventListener('click', async () => {
+    const btn = document.getElementById('btn-confirmar-excluir-musica');
+    if (btn) { btn.disabled = true; btn.textContent = 'Excluindo…'; }
+
+    const resultado = await DB.musicas.removerRemoto(musica.id, Auth.usuario?.path, musica.remotoId);
+
+    fechar();
+    _atualizarLista();
+    window.__7tomToast?.exibir(
+      resultado.ok
+        ? `${musica.titulo} foi removida do catálogo.`
+        : `${musica.titulo} removida localmente (sem conexão com o servidor).`,
+      resultado.ok ? 'sucesso' : 'aviso'
+    );
   });
 }
 

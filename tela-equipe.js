@@ -5,18 +5,33 @@
  *
  *  NOVO (visível somente para root):
  *    Cada card de membro ganha um botão "📍 Local", que abre um
- *    painel somente-leitura mostrando de onde a pessoa é / a qual
- *    igreja está filiada — usando o campo `path` (hierarquia
- *    ltree: país.estado.igreja), o mesmo modelo já usado para
- *    escopo multi-tenant no restante do sistema.
+ *    painel mostrando e permitindo editar de onde a pessoa é / a
+ *    qual igreja está filiada — usando o campo `path` (hierarquia
+ *    ltree: país.estado.igreja). Um badge de localização também
+ *    aparece direto no card, só para root.
  *
- *    Esse campo `path` não existia antes na store local `usuarios`;
- *    agora é gravado como uma propriedade opcional do registro
- *    (IndexedDB não exige schema fixo para isso — não foi preciso
- *    alterar VERSAO_BANCO nem os índices de db.js). O campo de
- *    edição do path só aparece no formulário quando quem está
- *    logado é root — diretor/associado não veem nem editam essa
- *    informação, apenas o administrador.
+ *  NOVO — CRIAÇÃO REAL DE MEMBROS (RPC criar_usuario):
+ *    "Convidar Membro" chama `Auth.criarUsuario()`, que exige
+ *    confirmação da própria senha de quem convida (Opção A de
+ *    segurança) antes de criar o registro real no Supabase. A pessoa
+ *    convidada sempre recebe `senha_provisoria = true`, forçando a
+ *    troca de senha no onboarding do primeiro acesso.
+ *
+ *  NOVO — EXCLUSÃO E DESATIVAÇÃO REAIS (RPCs deletar_usuario /
+ *  definir_status_membro):
+ *    Cada card ganha um botão de excluir (lixeira), que abre um
+ *    modal de confirmação pedindo a senha de quem está gerenciando
+ *    antes de remover definitivamente o membro do Supabase. Ninguém
+ *    pode excluir a si mesmo (bloqueado no cliente e no banco).
+ *    O checkbox "Membro ativo" do formulário de edição agora tem
+ *    efeito real: ao mudar de estado, um campo de confirmação de
+ *    senha aparece dinamicamente, e a mudança é enviada para o
+ *    Supabase via `definir_status_membro` — uma conta desativada
+ *    passa a ter o login recusado de verdade (antes, esse checkbox
+ *    só existia localmente e não impedia login nenhum).
+ *    Os demais campos da edição (nome, papel, instrumentos, path)
+ *    continuam gravando só localmente por enquanto — fora do escopo
+ *    desta mudança, aguardando a sincronização completa de usuários.
  * ═══════════════════════════════════════════════════════════════════
  */
 
@@ -36,6 +51,8 @@ const IC = Object.freeze({
   seta:        `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>`,
   check:       `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>`,
   localizacao: `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>`,
+  lixo:        `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>`,
+  aviso:       `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>`,
 });
 
 const PAPEIS = Object.freeze([
@@ -78,9 +95,6 @@ function normalizar(s) {
 
 /**
  * Verifica se o usuário atualmente logado é root (administrador).
- * Diferente de Auth.podeGerenciar() — que também inclui diretor e
- * associado — esse é usado exclusivamente para o botão/campo de
- * localização, que só o administrador deve ver.
  * @returns {boolean}
  */
 function _ehRootLogado() {
@@ -89,8 +103,7 @@ function _ehRootLogado() {
 }
 
 /**
- * Formata um path ltree ('brasil.mg.igreja_central') em algo legível
- * para exibição: 'Brasil → Mg → Igreja Central'.
+ * Formata um path ltree ('brasil.mg.igreja_central') em algo legível.
  * @param {string} path
  * @returns {string}
  */
@@ -118,10 +131,8 @@ function htmlCardMembro(m) {
   const cls    = COR_PAPEL[m.papel] ?? '';
   const label  = PAPEIS.find(p => p.valor === m.papel)?.label ?? m.papel;
   const ehRootLogado = _ehRootLogado();
+  const ehEuMesmo = Auth.usuario?.cpf === m.cpf;
 
-  // A regionalidade (igreja/região) só é exibida para root — mesma
-  // regra do botão "Local". Se o membro ainda não tem path definido,
-  // mostramos um badge sutil convidando o admin a cadastrar.
   const badgeLocalizacao = ehRootLogado
     ? (m.path
         ? `<span class="badge badge-localizacao" title="Visível apenas para administradores">
@@ -133,14 +144,14 @@ function htmlCardMembro(m) {
     : '';
 
   return `
-    <li class="membro-card ${m.ativo ? '' : 'membro-card-inativo'}" data-cpf="${m.cpf}">
+    <li class="membro-card ${m.ativo === false ? 'membro-card-inativo' : ''}" data-cpf="${m.cpf}">
       <span class="membro-avatar membro-avatar-lg" aria-hidden="true">${iniciais(m.nome)}</span>
       <div class="membro-card-info">
         <span class="membro-card-nome">${m.nome}</span>
         <span class="membro-card-instrs">${instrs}</span>
         <div class="membro-card-badges">
           <span class="badge ${cls}">${label}</span>
-          ${!m.ativo ? '<span class="badge">Inativo</span>' : ''}
+          ${m.ativo === false ? '<span class="badge">Inativo</span>' : ''}
           ${badgeLocalizacao}
         </div>
       </div>
@@ -155,6 +166,12 @@ function htmlCardMembro(m) {
           data-cpf="${m.cpf}" aria-label="Editar ${m.nome}">
           ${IC.editar}
         </button>
+        ${!ehEuMesmo ? `
+          <button class="btn-icone btn-icone-perigoso btn-excluir-membro" type="button"
+            data-cpf="${m.cpf}" aria-label="Excluir ${m.nome}">
+            ${IC.lixo}
+          </button>
+        ` : ''}
       </div>
     </li>
   `;
@@ -213,7 +230,7 @@ function htmlFormMembro(membro = null) {
                 autocomplete="off" />
               <span class="campo-dica">
                 Formato hierárquico separado por pontos (país.estado.igreja).
-                Visível apenas para administradores.
+                Visível apenas para administradores. ${!edit ? 'Deixe em branco para herdar sua própria igreja.' : ''}
               </span>
             </div>
           ` : ''}
@@ -231,16 +248,42 @@ function htmlFormMembro(membro = null) {
           ${edit ? `
             <div class="campo-grupo">
               <label class="checkbox-label campo-label-toggle">
-                <input type="checkbox" name="ativo" ${v.ativo ? 'checked' : ''} />
+                <input type="checkbox" id="fm-ativo" name="ativo" ${v.ativo !== false ? 'checked' : ''} />
                 Membro ativo
               </label>
-              <span class="campo-dica">Membros inativos preservam o histórico.</span>
+              <span class="campo-dica">Desativar impede o login da pessoa de verdade, mas preserva o histórico.</span>
             </div>
-          ` : ''}
+            <div class="campo-grupo">
+              <label class="campo-label" for="fm-senha-status">Confirme sua senha para salvar *</label>
+              <input id="fm-senha-status" name="senhaStatus" class="campo-input" type="password"
+                required autocomplete="current-password" placeholder="Sua própria senha de acesso" />
+              <span class="campo-dica">Necessária porque essas informações são sincronizadas com o servidor.</span>
+            </div>
+          ` : `
+            <div class="campo-grupo">
+              <label class="campo-label" for="fm-senha-inicial">Senha inicial (opcional)</label>
+              <input id="fm-senha-inicial" name="senhaInicial" class="campo-input" type="text"
+                placeholder="Deixe em branco para usar o padrão (123456)"
+                autocomplete="off" />
+              <span class="campo-dica">
+                A pessoa será obrigada a trocar essa senha no primeiro acesso, seja qual for.
+              </span>
+            </div>
+            <div class="campo-grupo">
+              <label class="campo-label" for="fm-senha-confirmacao">Confirme sua senha para convidar *</label>
+              <input id="fm-senha-confirmacao" name="senhaConfirmacao" class="campo-input"
+                type="password" required autocomplete="current-password"
+                placeholder="Sua própria senha de acesso" />
+              <span class="campo-dica">
+                Confirmação de segurança — necessária para criar novos membros no sistema.
+              </span>
+            </div>
+          `}
+          <p id="fm-erro" class="campo-erro" hidden role="alert"></p>
           <div class="modal-rodape">
             <button type="button" class="btn-secundario"
               id="btn-cancelar-membro">Cancelar</button>
-            <button type="submit" class="btn-primario">
+            <button type="submit" class="btn-primario" id="btn-salvar-membro">
               ${edit ? 'Salvar alterações' : 'Adicionar à equipe'}
             </button>
           </div>
@@ -252,9 +295,6 @@ function htmlFormMembro(membro = null) {
 
 /**
  * Modal de localização/filiação de um membro — leitura + edição.
- * Só é aberto quando _ehRootLogado() é true (botão nem aparece
- * para outros papéis). Permite editar e salvar o path direto aqui,
- * sem precisar abrir o formulário completo de edição do membro.
  * @param {Object} membro
  */
 function htmlModalLocalizacao(membro) {
@@ -325,7 +365,6 @@ function _abrirModalLocalizacao(tela, membro) {
       await DB.usuarios.salvar({ ...membro, path: novoPath });
       _estado.membros = await DB.usuarios.listarTodos();
 
-      // Atualiza o preview formatado dentro do próprio modal
       const preview = document.getElementById('localizacao-preview');
       if (preview) preview.textContent = formatarPath(novoPath);
 
@@ -342,6 +381,90 @@ function _abrirModalLocalizacao(tela, membro) {
   });
 
   requestAnimationFrame(() => document.getElementById('loc-path')?.focus());
+}
+
+/**
+ * Modal de confirmação de exclusão — pede a senha de quem está
+ * excluindo antes de chamar Auth.excluirUsuario(). Ação permanente,
+ * por isso o aviso explícito e o botão em vermelho.
+ * @param {Object} membro
+ */
+function htmlModalExcluir(membro) {
+  return `
+    <div class="modal-overlay" id="modal-excluir" role="dialog"
+      aria-modal="true" aria-labelledby="modal-excluir-titulo">
+      <div class="modal-caixa" style="max-width:400px">
+        <div class="modal-cabecalho">
+          <h2 id="modal-excluir-titulo">${IC.aviso} Excluir membro</h2>
+          <button class="btn-icone" id="btn-fechar-excluir"
+            type="button" aria-label="Fechar">${IC.fechar}</button>
+        </div>
+        <p style="font-size:var(--texto-sm);color:var(--cor-texto-secundario);margin-bottom:var(--esp-4)">
+          Tem certeza que deseja excluir <strong>${membro.nome}</strong>?
+          Essa ação é permanente e não pode ser desfeita.
+        </p>
+        <form id="form-excluir-membro" novalidate>
+          <div class="campo-grupo">
+            <label class="campo-label" for="ex-senha">Confirme sua senha *</label>
+            <input id="ex-senha" class="campo-input" type="password" required
+              autocomplete="current-password" placeholder="Sua própria senha de acesso" />
+          </div>
+          <p id="ex-erro" class="campo-erro" hidden role="alert"></p>
+          <div class="modal-rodape">
+            <button type="button" class="btn-secundario" id="btn-cancelar-excluir">Cancelar</button>
+            <button type="submit" class="btn-primario" id="btn-confirmar-excluir"
+              style="background-color:var(--cor-erro)">
+              ${IC.lixo} Excluir definitivamente
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  `;
+}
+
+function _abrirModalExcluir(tela, membro) {
+  document.getElementById('modal-excluir')?.remove();
+  tela.insertAdjacentHTML('beforeend', htmlModalExcluir(membro));
+
+  const modal  = document.getElementById('modal-excluir');
+  const fechar = () => modal.remove();
+
+  document.getElementById('btn-fechar-excluir')?.addEventListener('click', fechar);
+  document.getElementById('btn-cancelar-excluir')?.addEventListener('click', fechar);
+  modal.addEventListener('click', ev => { if (ev.target === modal) fechar(); });
+
+  const form = document.getElementById('form-excluir-membro');
+  form?.addEventListener('submit', async ev => {
+    ev.preventDefault();
+    const senha  = document.getElementById('ex-senha')?.value ?? '';
+    const erroEl = document.getElementById('ex-erro');
+    const btn    = document.getElementById('btn-confirmar-excluir');
+    if (erroEl) erroEl.hidden = true;
+
+    if (!senha.trim()) {
+      if (erroEl) { erroEl.textContent = 'Digite sua senha.'; erroEl.hidden = false; }
+      return;
+    }
+
+    if (btn) { btn.disabled = true; btn.textContent = 'Excluindo…'; }
+
+    const resultado = await Auth.excluirUsuario(membro.cpf, senha);
+
+    if (!resultado.ok) {
+      if (erroEl) { erroEl.textContent = resultado.erro; erroEl.hidden = false; }
+      if (btn) { btn.disabled = false; btn.innerHTML = `${IC.lixo} Excluir definitivamente`; }
+      return;
+    }
+
+    await DB.usuarios.remover(membro.cpf);
+    _estado.membros = await DB.usuarios.listarTodos();
+    fechar();
+    _atualizarLista();
+    window.__7tomToast?.exibir(`${membro.nome} foi removido da equipe.`, 'sucesso');
+  });
+
+  requestAnimationFrame(() => document.getElementById('ex-senha')?.focus());
 }
 
 function _htmlLista() {
@@ -445,6 +568,13 @@ function _vincularListaEventos(container) {
       if (m) _abrirModalLocalizacao(document.getElementById(ID_TELA), m);
     });
   });
+
+  container.querySelectorAll('.btn-excluir-membro').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const m = await DB.usuarios.buscarPorCPF(btn.dataset.cpf);
+      if (m) _abrirModalExcluir(document.getElementById(ID_TELA), m);
+    });
+  });
 }
 
 function _abrirModal(tela, membro) {
@@ -453,7 +583,7 @@ function _abrirModal(tela, membro) {
 
   const modal = document.getElementById('modal-membro');
   const form  = document.getElementById('form-membro');
-  const erroEl = document.getElementById('fm-cpf-erro');
+  const erroEl = document.getElementById('fm-erro');
 
   const fechar = () => modal.remove();
   document.getElementById('btn-fechar-modal-membro')?.addEventListener('click', fechar);
@@ -475,9 +605,12 @@ function _abrirModal(tela, membro) {
 
   form?.addEventListener('submit', async ev => {
     ev.preventDefault();
+    if (erroEl) erroEl.hidden = true;
+
     const fd   = new FormData(form);
     const cpf  = (fd.get('cpf') ?? '').replace(/\D/g, '');
     const nome = (fd.get('nome') ?? '').trim();
+    const papel = fd.get('papel') ?? 'musico';
 
     if (!nome) { form.querySelector('#fm-nome')?.focus(); return; }
     if (!membro && cpf.length !== 11) {
@@ -488,27 +621,88 @@ function _abrirModal(tela, membro) {
 
     const instrumentos = [...form.querySelectorAll('[name="instrumento"]:checked')]
       .map(cb => cb.value);
-    const ativo = membro ? !!form.querySelector('[name="ativo"]')?.checked : true;
+
+    const btnSalvar = document.getElementById('btn-salvar-membro');
 
     try {
-      await DB.usuarios.salvar({
-        ...(membro ?? {}),
-        cpf:         membro ? membro.cpf : cpf,
-        nome,
-        papel:       fd.get('papel') ?? 'musico',
-        instrumentos,
-        ativo,
-        // O campo path só é enviado quando o formulário o exibiu
-        // (ou seja, quando quem está logado é root) — assim não
-        // sobrescrevemos acidentalmente o valor existente quando
-        // um diretor/associado edita outros dados do membro.
-        ...(_ehRootLogado() ? { path: (fd.get('path') ?? '').trim() } : {}),
-      });
+      if (!membro) {
+        // ── CRIAÇÃO: vai para o Supabase via RPC criar_usuario ──
+        const senhaConfirmacao = fd.get('senhaConfirmacao') ?? '';
+        const senhaInicial     = fd.get('senhaInicial') ?? '';
+        const pathOverride      = _ehRootLogado() ? (fd.get('path') ?? '') : '';
+
+        if (!senhaConfirmacao.trim()) {
+          if (erroEl) { erroEl.textContent = 'Confirme sua senha para convidar.'; erroEl.hidden = false; }
+          form.querySelector('#fm-senha-confirmacao')?.focus();
+          return;
+        }
+
+        if (btnSalvar) { btnSalvar.disabled = true; btnSalvar.textContent = 'Criando…'; }
+
+        const resultado = await Auth.criarUsuario(cpf, nome, papel, senhaConfirmacao, senhaInicial, pathOverride);
+
+        if (!resultado.ok) {
+          if (erroEl) { erroEl.textContent = resultado.erro; erroEl.hidden = false; }
+          if (btnSalvar) { btnSalvar.disabled = false; btnSalvar.textContent = 'Adicionar à equipe'; }
+          return;
+        }
+
+        await DB.usuarios.salvar({ cpf, nome, papel, instrumentos, ativo: true });
+
+        window.__7tomToast?.exibir(
+          `${nome} foi convidado! Senha provisória: ${senhaInicial.trim() || '123456'} — combine com a pessoa.`,
+          'sucesso'
+        );
+
+      } else {
+        // ── EDIÇÃO: sincroniza tudo (nome, papel, instrumentos,
+        // status, path) via editar_usuario, com confirmação de senha ──
+        const novoAtivo   = !!form.querySelector('[name="ativo"]')?.checked;
+        const senhaStatus = fd.get('senhaStatus') ?? '';
+        const pathNovo    = _ehRootLogado() ? (fd.get('path') ?? '').trim() : undefined;
+
+        if (!senhaStatus.trim()) {
+          if (erroEl) { erroEl.textContent = 'Confirme sua senha para salvar.'; erroEl.hidden = false; }
+          form.querySelector('#fm-senha-status')?.focus();
+          return;
+        }
+
+        if (btnSalvar) { btnSalvar.disabled = true; btnSalvar.textContent = 'Salvando…'; }
+
+        const resultado = await Auth.editarUsuario(membro.cpf, {
+          nome,
+          papel,
+          instrumentos,
+          ativo: novoAtivo,
+          path:  pathNovo,
+        }, senhaStatus);
+
+        if (!resultado.ok) {
+          if (erroEl) { erroEl.textContent = resultado.erro; erroEl.hidden = false; }
+          if (btnSalvar) { btnSalvar.disabled = false; btnSalvar.textContent = 'Salvar alterações'; }
+          return;
+        }
+
+        window.__7tomToast?.exibir('Membro atualizado e sincronizado!', 'sucesso');
+
+        await DB.usuarios.salvar({
+          ...membro,
+          cpf:         membro.cpf,
+          nome,
+          papel,
+          instrumentos,
+          ativo:       novoAtivo,
+          ...(pathNovo !== undefined ? { path: pathNovo } : {}),
+        });
+      }
+
       _estado.membros = await DB.usuarios.listarTodos();
       _atualizarLista();
       fechar();
     } catch (e) {
       console.error('[TelaEquipe] Erro ao salvar:', e);
+      if (erroEl) { erroEl.textContent = 'Erro inesperado. Tente novamente.'; erroEl.hidden = false; }
+      if (btnSalvar) { btnSalvar.disabled = false; btnSalvar.textContent = membro ? 'Salvar alterações' : 'Adicionar à equipe'; }
     }
   });
 

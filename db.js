@@ -315,6 +315,32 @@ const musicas = {
   },
 
   /**
+   * Remove uma música do catálogo compartilhado (RPC deletar_musica,
+   * que já existia no banco mas nunca era chamada por nenhuma tela)
+   * e localmente. Escopada por path — só remove se a música pertencer
+   * à igreja/região de quem está excluindo.
+   * @param {number} id         — id local (para remoção local)
+   * @param {string} path
+   * @param {number} [remotoId] — id remoto, se a música já foi sincronizada
+   * @returns {Promise<{ok: boolean}>}
+   */
+  async removerRemoto(id, path, remotoId) {
+    await this.remover(id);
+    if (!remotoId || !path) return { ok: false };
+    try {
+      const { error } = await supabase.rpc('deletar_musica', {
+        musica_id_input: remotoId,
+        path_usuario:    path,
+      });
+      if (error) throw error;
+      return { ok: true };
+    } catch (e) {
+      console.warn('[DB 7° Tom] Sem conexão ao remover música remota:', e.message);
+      return { ok: false };
+    }
+  },
+
+  /**
    * Busca a lista de músicas do path no Supabase e espelha no
    * IndexedDB local. Sem rede, retorna null (cache local segue valendo).
    * @param {string} path

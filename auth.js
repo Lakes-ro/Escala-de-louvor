@@ -7,19 +7,32 @@
  *    1. Usuário digita CPF e Senha na tela de acesso
  *    2. auth.entrar(cpf, senha) chama supabase.rpc('autenticar_usuario')
  *    3. O banco compara o hash no servidor e retorna os dados básicos
+ *       — incluindo `senha_provisoria`, usado pelo router.js para
+ *       decidir se o usuário precisa ser preso na tela de onboarding
  *    4. Sessão criada em sessionStorage
- *    5. Router navega para o dashboard
+ *    5. Router navega para o dashboard (ou onboarding, se pendente)
  *    6. auth.sair() limpa a sessão e volta para #acesso
  *
  *  Sessão:
  *    • Armazenada em sessionStorage (encerra ao fechar o navegador)
  *    • Chave: '7tom:sessao'
- *    • Valor: JSON com cpf, nome, email, funcao_id, path, timestamp
+ *    • Valor: JSON com cpf, nome, email, funcao_id, path,
+ *      senhaProvisoria, timestamp
  *
  *  Hierarquia de papéis:
  *    root      → administrador do sistema — acesso total irrestrito
  *    lider     → acesso total + gestão da equipe
  *    musico    → acesso às suas escalas, cifras e eventos
+ *
+ *  NOVO — ONBOARDING (primeiro acesso):
+ *    `entrar()` agora também guarda `senha_provisoria` na sessão
+ *    (alias `senhaProvisoria`, camelCase, para consistência com o
+ *    resto do app). Quando `true`, o router.js força a navegação
+ *    para #onboarding antes de liberar qualquer rota interna.
+ *    `concluirOnboarding()` chama a RPC `concluir_onboarding`, que
+ *    troca a senha definitiva e grava o instrumento/função em uma
+ *    única operação no banco — só depois disso a sessão local é
+ *    atualizada com `senhaProvisoria = false`.
  * ═══════════════════════════════════════════════════════════════════
  */
 
@@ -53,6 +66,7 @@ function salvarSessao(usuario) {
     papel:                 usuario.funcao_id, // alias para compatibilidade
     instrumento_principal: usuario.instrumento_principal ?? null,
     path:                  usuario.path,
+    senhaProvisoria:       usuario.senha_provisoria ?? false,
     iniciadaEm:            new Date().toISOString(),
   };
   sessionStorage.setItem(CHAVE_SESSAO, JSON.stringify(sessao));
@@ -96,13 +110,121 @@ async function entrar(cpf, senha) {
     return { ok: false, erro: 'CPF ou senha incorretos.' };
   }
 
+  if (data[0].ativo === false) {
+    return { ok: false, erro: 'Sua conta foi desativada. Fale com a liderança da equipe.' };
+  }
+
   salvarSessao(data[0]);
   localStorage.setItem(CHAVE_ULTIMO_CPF, cpf);
   Router.definirUsuario(_sessaoAtual);
   emitir('7tom:login', { usuario: _sessaoAtual });
-  console.info(`[Auth] Login — ${data[0].nome} (${data[0].funcao_id})`);
+  console.info(
+    `[Auth] Login — ${data[0].nome} (${data[0].funcao_id})` +
+    (_sessaoAtual.senhaProvisoria ? ' — senha provisória pendente' : '')
+  );
 
   return { ok: true, usuario: _sessaoAtual };
+}
+
+/**
+ * Conclui o onboarding de primeiro acesso: troca a senha provisória
+ * pela definitiva e grava o instrumento/função escolhido, em uma
+ * única chamada RPC (`concluir_onboarding`). Só atualiza a sessão
+ * local (liberando o `senhaProvisoria`) depois de confirmar sucesso
+ * no banco — nunca libera acesso otimisticamente no cliente.
+ * @param {string} senhaAtual  — a senha provisória usada para logar
+ * @param {string} senhaNova
+ * @param {string} instrumento
+ * @returns {Promise<{ok: boolean, erro?: string}>}
+ */
+async function concluirOnboarding(senhaAtual, senhaNova, instrumento) {
+  if (!_sessaoAtual?.cpf) return { ok: false, erro: 'Sessão inválida. Faça login novamente.' };
+  if (!senhaAtual?.trim()) return { ok: false, erro: 'Digite a senha provisória.' };
+  if (!senhaNova?.trim() || senhaNova.trim().length < 4) {
+    return { ok: false, erro: 'A nova senha precisa ter pelo menos 4 caracteres.' };
+  }
+  if (!instrumento?.trim()) return { ok: false, erro: 'Selecione seu instrumento/função.' };
+
+  let data, error;
+  try {
+    ({ data, error } = await supabase.rpc('concluir_onboarding', {
+      cpf_input:          _sessaoAtual.cpf,
+      senha_atual_input:  senhaAtual,
+      senha_nova_input:   senhaNova,
+      instrumento_input:  instrumento,
+    }));
+  } catch (e) {
+    console.error('[Auth] Falha de rede no onboarding:', e);
+    return { ok: false, erro: 'Sem conexão com o servidor. Verifique sua internet.' };
+  }
+
+  if (error) {
+    console.error('[Auth] Erro Supabase no onboarding:', error.message);
+    return { ok: false, erro: 'Não foi possível concluir. Tente novamente em instantes.' };
+  }
+
+  const resultado = data?.[0];
+  if (!resultado?.ok) {
+    return { ok: false, erro: resultado?.mensagem ?? 'Não foi possível concluir o onboarding.' };
+  }
+
+  // Só agora, com confirmação do banco, libera a sessão local
+  _sessaoAtual = {
+    ..._sessaoAtual,
+    instrumento_principal: instrumento,
+    senhaProvisoria:       false,
+  };
+  sessionStorage.setItem(CHAVE_SESSAO, JSON.stringify(_sessaoAtual));
+  Router.definirUsuario(_sessaoAtual);
+  emitir('7tom:onboarding-concluido', { usuario: _sessaoAtual });
+  console.info('[Auth] Onboarding concluído —', _sessaoAtual.nome);
+
+  return { ok: true };
+}
+
+/**
+ * Edita um membro existente (nome, papel, instrumentos, status ativo
+ * e, se quem edita for root, o path). Exige confirmação da própria
+ * senha de quem edita — mesma Opção A de segurança usada em
+ * criarUsuario/excluirUsuario. Passe `null`/`undefined` nos campos
+ * que não devem mudar.
+ * @param {string} cpfAlvo
+ * @param {{nome?:string, papel?:string, instrumentos?:string[], ativo?:boolean, path?:string}} campos
+ * @param {string} senhaAdminConfirmacao
+ * @returns {Promise<{ok: boolean, erro?: string}>}
+ */
+async function editarUsuario(cpfAlvo, campos, senhaAdminConfirmacao) {
+  if (!_sessaoAtual?.cpf) return { ok: false, erro: 'Sessão inválida. Faça login novamente.' };
+  if (!senhaAdminConfirmacao?.trim()) return { ok: false, erro: 'Confirme sua senha para salvar.' };
+
+  let data, error;
+  try {
+    ({ data, error } = await supabase.rpc('editar_usuario', {
+      cpf_admin_input:      _sessaoAtual.cpf,
+      senha_admin_input:    senhaAdminConfirmacao,
+      cpf_alvo_input:       cpfAlvo,
+      nome_input:           campos.nome ?? null,
+      papel_input:          campos.papel ?? null,
+      instrumentos_input:   campos.instrumentos ?? null,
+      ativo_input:          campos.ativo ?? null,
+      path_override_input:  campos.path ?? null,
+    }));
+  } catch (e) {
+    console.error('[Auth] Falha de rede ao editar usuário:', e);
+    return { ok: false, erro: 'Sem conexão com o servidor. Verifique sua internet.' };
+  }
+
+  if (error) {
+    console.error('[Auth] Erro Supabase ao editar usuário:', error.message);
+    return { ok: false, erro: 'Não foi possível salvar. Tente novamente.' };
+  }
+
+  const resultado = data?.[0];
+  if (!resultado?.ok) {
+    return { ok: false, erro: resultado?.mensagem ?? 'Não foi possível salvar.' };
+  }
+
+  return { ok: true };
 }
 
 function sair() {
@@ -112,6 +234,138 @@ function sair() {
   emitir('7tom:logout', { usuario: saindo });
   Router.navegar('acesso', {}, true);
   console.info('[Auth] Sessão encerrada.');
+}
+
+/**
+ * Exclui definitivamente um membro (RPC deletar_usuario). Exige
+ * confirmação da própria senha de quem exclui — mesma Opção A de
+ * segurança usada em criarUsuario. Ninguém pode se autoexcluir
+ * (bloqueado tanto aqui quanto no banco, em camadas).
+ * @param {string} cpfAlvo
+ * @param {string} senhaAdminConfirmacao
+ * @returns {Promise<{ok: boolean, erro?: string}>}
+ */
+async function excluirUsuario(cpfAlvo, senhaAdminConfirmacao) {
+  if (!_sessaoAtual?.cpf) return { ok: false, erro: 'Sessão inválida. Faça login novamente.' };
+  if (!senhaAdminConfirmacao?.trim()) return { ok: false, erro: 'Confirme sua senha para excluir.' };
+  if (cpfAlvo === _sessaoAtual.cpf) return { ok: false, erro: 'Você não pode excluir a si mesmo.' };
+
+  let data, error;
+  try {
+    ({ data, error } = await supabase.rpc('deletar_usuario', {
+      cpf_admin_input:   _sessaoAtual.cpf,
+      senha_admin_input: senhaAdminConfirmacao,
+      cpf_alvo_input:    cpfAlvo,
+    }));
+  } catch (e) {
+    console.error('[Auth] Falha de rede ao excluir usuário:', e);
+    return { ok: false, erro: 'Sem conexão com o servidor. Verifique sua internet.' };
+  }
+
+  if (error) {
+    console.error('[Auth] Erro Supabase ao excluir usuário:', error.message);
+    return { ok: false, erro: 'Não foi possível excluir. Tente novamente.' };
+  }
+
+  const resultado = data?.[0];
+  if (!resultado?.ok) {
+    return { ok: false, erro: resultado?.mensagem ?? 'Não foi possível excluir o membro.' };
+  }
+
+  return { ok: true };
+}
+
+/**
+ * Ativa ou desativa um membro (RPC definir_status_membro). Também
+ * exige confirmação da própria senha de quem está gerenciando.
+ * Uma conta desativada tem o login recusado por entrar() a partir
+ * de agora (ver checagem de `ativo` acima).
+ * @param {string} cpfAlvo
+ * @param {boolean} ativo
+ * @param {string} senhaAdminConfirmacao
+ * @returns {Promise<{ok: boolean, erro?: string}>}
+ */
+async function definirStatusMembro(cpfAlvo, ativo, senhaAdminConfirmacao) {
+  if (!_sessaoAtual?.cpf) return { ok: false, erro: 'Sessão inválida. Faça login novamente.' };
+  if (!senhaAdminConfirmacao?.trim()) return { ok: false, erro: 'Confirme sua senha para continuar.' };
+  if (cpfAlvo === _sessaoAtual.cpf) return { ok: false, erro: 'Você não pode alterar seu próprio status.' };
+
+  let data, error;
+  try {
+    ({ data, error } = await supabase.rpc('definir_status_membro', {
+      cpf_admin_input:   _sessaoAtual.cpf,
+      senha_admin_input: senhaAdminConfirmacao,
+      cpf_alvo_input:    cpfAlvo,
+      ativo_input:       ativo,
+    }));
+  } catch (e) {
+    console.error('[Auth] Falha de rede ao mudar status do membro:', e);
+    return { ok: false, erro: 'Sem conexão com o servidor. Verifique sua internet.' };
+  }
+
+  if (error) {
+    console.error('[Auth] Erro Supabase ao mudar status do membro:', error.message);
+    return { ok: false, erro: 'Não foi possível concluir. Tente novamente.' };
+  }
+
+  const resultado = data?.[0];
+  if (!resultado?.ok) {
+    return { ok: false, erro: resultado?.mensagem ?? 'Não foi possível concluir.' };
+  }
+
+  return { ok: true };
+}
+
+/**
+ * Cria um novo membro na equipe (Supabase), exigindo confirmação da
+ * senha de quem está convidando (Opção A de segurança) — sem essa
+ * confirmação, a chave anônima pública permitiria criar usuários
+ * sem nenhuma barreira. O novo membro herda o `path` (igreja/região)
+ * de quem convidou, a menos que quem convida seja root e informe um
+ * path diferente.
+ * @param {string} cpfNovo
+ * @param {string} nomeNovo
+ * @param {string} papelNovo             — ex: 'musico', 'diretor'
+ * @param {string} senhaAdminConfirmacao — a própria senha de quem convida
+ * @param {string} [senhaInicial]        — opcional; padrão do banco ('123456') se vazio
+ * @param {string} [pathOverride]        — só respeitado se quem convida for root
+ * @returns {Promise<{ok: boolean, erro?: string}>}
+ */
+async function criarUsuario(cpfNovo, nomeNovo, papelNovo, senhaAdminConfirmacao, senhaInicial, pathOverride) {
+  if (!_sessaoAtual?.cpf) return { ok: false, erro: 'Sessão inválida. Faça login novamente.' };
+  if (!senhaAdminConfirmacao?.trim()) {
+    return { ok: false, erro: 'Confirme sua senha para convidar um novo membro.' };
+  }
+  if (!cpfNovo || cpfNovo.length !== 11) return { ok: false, erro: 'CPF inválido.' };
+  if (!nomeNovo?.trim()) return { ok: false, erro: 'Nome é obrigatório.' };
+
+  let data, error;
+  try {
+    ({ data, error } = await supabase.rpc('criar_usuario', {
+      cpf_admin_input:     _sessaoAtual.cpf,
+      senha_admin_input:   senhaAdminConfirmacao,
+      cpf_novo_input:      cpfNovo,
+      nome_novo_input:     nomeNovo,
+      papel_novo_input:    papelNovo || 'musico',
+      senha_inicial_input: senhaInicial?.trim() || null,
+      path_override_input: pathOverride?.trim() || null,
+    }));
+  } catch (e) {
+    console.error('[Auth] Falha de rede ao criar usuário:', e);
+    return { ok: false, erro: 'Sem conexão com o servidor. Verifique sua internet.' };
+  }
+
+  if (error) {
+    console.error('[Auth] Erro Supabase ao criar usuário:', error.message);
+    return { ok: false, erro: 'Não foi possível criar o membro. Tente novamente.' };
+  }
+
+  const resultado = data?.[0];
+  if (!resultado?.ok) {
+    return { ok: false, erro: resultado?.mensagem ?? 'Não foi possível criar o membro.' };
+  }
+
+  return { ok: true };
 }
 
 function init() {
@@ -132,7 +386,9 @@ function ehMesmoUsuario(cpf) { return _sessaoAtual?.cpf === cpf; }
 function ultimoCPF()         { return localStorage.getItem(CHAVE_ULTIMO_CPF); }
 
 export const Auth = {
-  init, entrar, sair, podeGerenciar, ehMesmoUsuario, ultimoCPF,
+  init, entrar, sair, concluirOnboarding, criarUsuario, excluirUsuario,
+  definirStatusMembro, editarUsuario,
+  podeGerenciar, ehMesmoUsuario, ultimoCPF,
   get usuario() { return _sessaoAtual ? { ..._sessaoAtual } : null; },
   get logado()  { return _sessaoAtual !== null; },
 };

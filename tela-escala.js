@@ -3,29 +3,13 @@
  *  7° TOM — tela-escala.js
  *  Tela de Escala Individual
  *
- *  Exibe uma escala completa com:
- *    • Cabeçalho: data, tipo de culto, hora
- *    • Lista de músicas na ordem definida (reordenável por gestor)
- *    • Lista de membros alocados com instrumento
- *    • Alerta visual se alguma música se repete no mesmo dia
- *    • Botão "Ver Cifra" em cada música
- *    • Ações do gestor: adicionar/remover música, alocar/remover membro
- *    • Observações do culto
- *
- *  Recebe o parâmetro ?id=<escalaId> via Router.
- *  Se id não existir, tenta carregar pelo tipoCulto+data via hash.
- *
- *  CORREÇÃO (botões "+ Adicionar" e "+ Alocar" sem função):
- *    Os botões já existiam no HTML (renderizados quando podeGerenciar
- *    é true), mas nunca haviam sido conectados a nenhum listener nem
- *    tinham modal correspondente. Foram adicionados dois modais —
- *    "Adicionar Música" e "Alocar Membro" — seguindo exatamente o
- *    mesmo padrão de tela-equipe.js e tela-musicas.js (lista
- *    selecionável + busca + gravação no DB). Também foi adicionado um
- *    botão de remoção no card de membro alocado, simétrico ao que já
- *    existia para músicas. A entrada continua 100% via CPF; nada de
- *    voluntariado é alterado — o gestor apenas designa quem já está
- *    na equipe.
+ *  NOVO — SINCRONIZAÇÃO:
+ *    Ao abrir, sincroniza escalas+alocações do Supabase antes de
+ *    carregar a escala específica. Adicionar/remover música, salvar
+ *    observações, alocar/remover membro — tudo isso agora chama
+ *    DB.escalas.salvarRemoto / DB.alocacoes.salvarRemoto /
+ *    DB.alocacoes.removerRemoto, usando o `remotoId` da escala já
+ *    carregada. Sem conexão, cai para gravação local com aviso.
  * ═══════════════════════════════════════════════════════════════════
  */
 
@@ -38,7 +22,6 @@ import { Agenda } from './agenda.js';
 
 const ID_TELA = 'tela-escala';
 
-/* ── SVGs inline ── */
 const IC = Object.freeze({
   musica:   `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>`,
   usuario:  `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>`,
@@ -50,6 +33,7 @@ const IC = Object.freeze({
   imprimir: `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>`,
   fechar:   `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`,
   busca:    `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>`,
+  editar:   `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>`,
 });
 
 const LABEL_TIPO = Object.freeze({
@@ -61,17 +45,12 @@ const LABEL_TIPO = Object.freeze({
   'evento-especial':'Evento Especial',
 });
 
-/** Lista de instrumentos/funções para alocação (mesma usada em tela-equipe.js) */
 const INSTRUMENTOS = [
   'Vocal', 'Violão', 'Guitarra', 'Baixo', 'Teclado', 'Piano',
   'Bateria', 'Percussão', 'Violino', 'Violoncelo', 'Flauta',
   'Trompete', 'Saxofone', 'Contrabaixo', 'Cajon', 'Pandeiro',
 ];
 
-
-/* ═══════════════════════════════════════════════════════════════════
-   ■ INJEÇÃO DA TELA NO DOM
-═══════════════════════════════════════════════════════════════════ */
 function garantirTelaNoDom() {
   if (document.getElementById(ID_TELA)) return;
   const container = document.getElementById('container-app');
@@ -84,9 +63,6 @@ function garantirTelaNoDom() {
   container.appendChild(s);
 }
 
-/* ═══════════════════════════════════════════════════════════════════
-   ■ UTILITÁRIOS
-═══════════════════════════════════════════════════════════════════ */
 function _iniciais(nome = '') {
   return nome.trim().split(' ').slice(0, 2).map(p => p[0]).join('').toUpperCase();
 }
@@ -95,12 +71,7 @@ function _normalizar(s) {
   return (s ?? '').toLowerCase().normalize('NFD').replace(/\p{Mn}/gu, '');
 }
 
-
-/* ═══════════════════════════════════════════════════════════════════
-   ■ CONSTRUTORES HTML — CABEÇALHO, ALERTAS, MÚSICAS, EQUIPE, OBS
-═══════════════════════════════════════════════════════════════════ */
-
-function htmlCabecalho(escala, itemAgenda) {
+function htmlCabecalho(escala, itemAgenda, podeGerenciar) {
   const label   = LABEL_TIPO[escala.tipoCulto] ?? escala.tipo;
   const dataBR  = itemAgenda?.dataExibicao ?? Agenda.formatarDataExibicao(escala.dataISO);
   const hora    = escala.horaInicio ?? itemAgenda?.hora ?? '';
@@ -116,12 +87,151 @@ function htmlCabecalho(escala, itemAgenda) {
         <h1 class="escala-cab-titulo">${escala.titulo || label}</h1>
         <p class="escala-cab-meta">${dataBR}${hora ? ' · ' + hora : ''}</p>
       </div>
+      ${podeGerenciar ? `
+        <button class="btn-icone" id="btn-editar-escala"
+          type="button" aria-label="Editar informações da escala">
+          ${IC.editar}
+        </button>
+      ` : ''}
       <button class="btn-icone" id="btn-imprimir-escala"
         type="button" aria-label="Imprimir escala">
         ${IC.imprimir}
       </button>
     </div>
   `;
+}
+
+/**
+ * Modal para editar as informações centrais da escala (tipo de
+ * culto, título, data, hora) — antes só era possível editar músicas,
+ * equipe e observações, nunca esses campos. Útil para o líder poder
+ * ajustar a escala a qualquer momento, inclusive de última hora.
+ * @param {Object} escala
+ */
+function htmlModalEditarEscala(escala) {
+  const TIPOS_CULTO = [
+    { valor: 'sabado-manha',   label: 'Culto de Sábado (manhã)' },
+    { valor: 'domingo-noite',  label: 'Culto de Domingo (noite)' },
+    { valor: 'quarta-noite',   label: 'Culto de Quarta (noite)' },
+    { valor: 'ensaio-sexta',   label: 'Ensaio Oficial (Sexta)' },
+    { valor: 'ensaio-extra',   label: 'Ensaio Extra' },
+    { valor: 'evento-especial', label: 'Evento Especial' },
+  ];
+  const opcoes = TIPOS_CULTO.map(t =>
+    `<option value="${t.valor}"${t.valor === escala.tipoCulto ? ' selected' : ''}>${t.label}</option>`
+  ).join('');
+
+  return `
+    <div class="modal-overlay" id="modal-editar-escala" role="dialog"
+      aria-modal="true" aria-labelledby="modal-editar-escala-titulo">
+      <div class="modal-caixa">
+        <div class="modal-cabecalho">
+          <h2 id="modal-editar-escala-titulo">Editar Escala</h2>
+          <button class="btn-icone" id="btn-fechar-editar-escala"
+            type="button" aria-label="Fechar">${IC.fechar}</button>
+        </div>
+
+        <form id="form-editar-escala" novalidate>
+          <div class="campo-grupo">
+            <label class="campo-label" for="ee-tipo">Tipo de culto</label>
+            <select id="ee-tipo" name="tipoCulto" class="cifra-tom-select">
+              ${opcoes}
+            </select>
+          </div>
+
+          <div class="campo-grupo">
+            <label class="campo-label" for="ee-titulo">Título</label>
+            <input id="ee-titulo" name="titulo" class="campo-input"
+              type="text" value="${escala.titulo ?? ''}"
+              placeholder="Deixe em branco para usar o padrão" />
+          </div>
+
+          <div class="modal-linha-dupla">
+            <div class="campo-grupo">
+              <label class="campo-label" for="ee-data">Data *</label>
+              <input id="ee-data" name="dataISO" class="campo-input"
+                type="date" required value="${escala.dataISO ?? ''}" />
+            </div>
+            <div class="campo-grupo">
+              <label class="campo-label" for="ee-hora">Hora</label>
+              <input id="ee-hora" name="horaInicio" class="campo-input"
+                type="time" value="${escala.horaInicio ?? ''}" />
+            </div>
+          </div>
+
+          <p id="ee-erro" class="campo-erro" hidden role="alert"></p>
+
+          <div class="modal-rodape">
+            <button type="button" class="btn-secundario" id="btn-cancelar-editar-escala">Cancelar</button>
+            <button type="submit" class="btn-primario">Salvar alterações</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  `;
+}
+
+/**
+ * Abre o modal de edição das informações centrais da escala e
+ * salva via DB.escalas.salvarRemoto (mesma sincronização já usada
+ * para músicas/observações).
+ * @param {HTMLElement} tela
+ * @param {Object} escala
+ */
+function _abrirModalEditarEscala(tela, escala) {
+  document.getElementById('modal-editar-escala')?.remove();
+  tela.insertAdjacentHTML('beforeend', htmlModalEditarEscala(escala));
+
+  const modal  = document.getElementById('modal-editar-escala');
+  const form   = document.getElementById('form-editar-escala');
+  const erroEl = document.getElementById('ee-erro');
+
+  const fechar = () => modal.remove();
+  document.getElementById('btn-fechar-editar-escala')?.addEventListener('click', fechar);
+  document.getElementById('btn-cancelar-editar-escala')?.addEventListener('click', fechar);
+  modal.addEventListener('click', ev => { if (ev.target === modal) fechar(); });
+
+  form?.addEventListener('submit', async ev => {
+    ev.preventDefault();
+    if (erroEl) erroEl.hidden = true;
+
+    const fd      = new FormData(form);
+    const dataISO = fd.get('dataISO');
+    if (!dataISO) {
+      form.querySelector('#ee-data')?.focus();
+      return;
+    }
+
+    const btn = form.querySelector('[type="submit"]');
+    if (btn) { btn.disabled = true; btn.textContent = 'Salvando…'; }
+
+    try {
+      const atualizada = {
+        ...escala,
+        tipoCulto:  fd.get('tipoCulto'),
+        titulo:     (fd.get('titulo') ?? '').trim(),
+        dataISO,
+        horaInicio: fd.get('horaInicio') ?? '',
+      };
+      const resultado = await DB.escalas.salvarRemoto(atualizada, Auth.usuario?.path);
+
+      window.__7tomToast?.exibir(
+        resultado.ok
+          ? 'Escala atualizada e sincronizada!'
+          : 'Sem conexão — salvo localmente, será sincronizado depois.',
+        resultado.ok ? 'sucesso' : 'aviso'
+      );
+
+      fechar();
+      renderizar({ id: String(resultado.escala.id) });
+    } catch (e) {
+      console.error('[TelaEscala] Erro ao editar escala:', e);
+      if (erroEl) { erroEl.textContent = 'Erro ao salvar. Tente novamente.'; erroEl.hidden = false; }
+      if (btn) { btn.disabled = false; btn.textContent = 'Salvar alterações'; }
+    }
+  });
+
+  requestAnimationFrame(() => form?.querySelector('#ee-titulo')?.focus());
 }
 
 function htmlAlertas(alertas) {
@@ -275,14 +385,6 @@ function htmlObservacoes(obs, podeGerenciar, idEscala) {
   `;
 }
 
-
-/* ═══════════════════════════════════════════════════════════════════
-   ■ MODAL: ADICIONAR MÚSICA À ESCALA
-   Lista o catálogo completo (DB.musicas.listarTodas()), excluindo
-   as que já estão na escala, com busca em tempo real por título.
-   Clicar em "+ Adicionar" já grava direto no escala.musicaIds.
-═══════════════════════════════════════════════════════════════════ */
-
 function htmlItemMusicaSelecionavel(m) {
   const autor = m.autor ? `<span class="musica-card-autor">${m.autor}</span>` : '';
   const tom   = m.tom ? `<span class="badge">${m.tom}</span>` : '';
@@ -296,6 +398,10 @@ function htmlItemMusicaSelecionavel(m) {
         </div>
         <div class="musica-card-acoes">
           ${tom}
+          <button class="btn-link btn-ver-cifra-preview" type="button"
+            data-id="${m.id}" aria-label="Ver cifra de ${m.titulo}">
+            Cifra ${IC.seta}
+          </button>
           <button class="btn-acao-pequeno btn-selecionar-musica" type="button"
             data-id="${m.id}" aria-label="Adicionar ${m.titulo} à escala">
             ${IC.mais} Adicionar
@@ -342,12 +448,6 @@ function htmlModalAdicionarMusica(musicas) {
   `;
 }
 
-/**
- * Abre o modal de adicionar música, carregando o catálogo completo
- * e filtrando as que já estão na escala atual.
- * @param {HTMLElement} tela
- * @param {number} escalaId
- */
 async function _abrirModalAdicionarMusica(tela, escalaId) {
   document.getElementById('modal-add-musica')?.remove();
 
@@ -391,6 +491,12 @@ async function _abrirModalAdicionarMusica(tela, escalaId) {
 }
 
 function _vincularSelecaoMusica(escopo, escalaId, fechar) {
+  escopo.querySelectorAll('.btn-ver-cifra-preview').forEach(btn => {
+    btn.addEventListener('click', () => {
+      Router.navegar('cifra', { id: btn.dataset.id });
+    });
+  });
+
   escopo.querySelectorAll('.btn-selecionar-musica').forEach(btn => {
     btn.addEventListener('click', async () => {
       const musicaId = Number(btn.dataset.id);
@@ -405,7 +511,11 @@ function _vincularSelecaoMusica(escopo, escalaId, fechar) {
         idsAtuais.add(musicaId);
         escala.musicaIds = [...idsAtuais];
 
-        await DB.escalas.salvar(escala);
+        const resultado = await DB.escalas.salvarRemoto(escala, Auth.usuario?.path);
+        if (!resultado.ok) {
+          window.__7tomToast?.exibir('Sem conexão — salvo localmente, será sincronizado depois.', 'aviso');
+        }
+
         fechar();
         renderizar({ id: String(escalaId) });
       } catch (e) {
@@ -416,15 +526,6 @@ function _vincularSelecaoMusica(escopo, escalaId, fechar) {
     });
   });
 }
-
-
-/* ═══════════════════════════════════════════════════════════════════
-   ■ MODAL: ALOCAR MEMBRO NA ESCALA
-   Passo 1 — lista membros ativos (DB.usuarios.listarTodos()) que
-   ainda não estão alocados nesta escala, com busca por nome.
-   Passo 2 — ao escolher um membro, seleciona o instrumento/função
-   e confirma, gravando em DB.alocacoes.
-═══════════════════════════════════════════════════════════════════ */
 
 function htmlItemMembroSelecionavel(u) {
   const instrs = (u.instrumentos ?? []).join(', ') || '—';
@@ -508,11 +609,6 @@ function htmlModalAlocarPasso2(usuario) {
   `;
 }
 
-/**
- * Abre o modal de alocação (passo 1: lista de membros disponíveis).
- * @param {HTMLElement} tela
- * @param {number} escalaId
- */
 async function _abrirModalAlocar(tela, escalaId) {
   document.getElementById('modal-alocar')?.remove();
 
@@ -540,9 +636,9 @@ async function _abrirModalAlocar(tela, escalaId) {
 
   const inputBusca = document.getElementById('input-busca-alocar');
   inputBusca?.addEventListener('input', () => {
-    const termo     = _normalizar(inputBusca.value);
-    const filtrados = disponiveis.filter(u => _normalizar(u.nome).includes(termo));
-    const resultado = document.getElementById('alocar-resultado');
+    const termo      = _normalizar(inputBusca.value);
+    const filtrados  = disponiveis.filter(u => _normalizar(u.nome).includes(termo));
+    const resultado  = document.getElementById('alocar-resultado');
     if (resultado) {
       resultado.innerHTML = htmlListaMembrosSelecionaveis(filtrados);
       _vincularSelecaoMembro(resultado, filtrados, modal, tela, escalaId, fechar);
@@ -554,11 +650,6 @@ async function _abrirModalAlocar(tela, escalaId) {
   requestAnimationFrame(() => inputBusca?.focus());
 }
 
-/**
- * Vincula os cliques em "+ Alocar" de cada card de membro (passo 1)
- * e avança para o passo 2 (seleção de instrumento) dentro do mesmo
- * modal, sem recarregar a lista inteira.
- */
 function _vincularSelecaoMembro(escopo, listaUsuarios, modal, tela, escalaId, fechar) {
   escopo.querySelectorAll('.btn-selecionar-membro').forEach(btn => {
     btn.addEventListener('click', () => {
@@ -572,7 +663,6 @@ function _vincularSelecaoMembro(escopo, listaUsuarios, modal, tela, escalaId, fe
 
       document.getElementById('btn-fechar-alocar')?.addEventListener('click', fechar);
 
-      // Voltar reabre o passo 1 do zero (dados sempre frescos)
       document.getElementById('btn-voltar-alocar')?.addEventListener('click', () => {
         modal.remove();
         _abrirModalAlocar(tela, escalaId);
@@ -585,7 +675,14 @@ function _vincularSelecaoMembro(escopo, listaUsuarios, modal, tela, escalaId, fe
         if (btnSubmit) { btnSubmit.disabled = true; btnSubmit.textContent = 'Alocando…'; }
 
         try {
-          await DB.alocacoes.salvar({ escalaId, cpf: usuario.cpf, instrumento });
+          const escala = await DB.escalas.buscarPorId(escalaId);
+          const resultado = await DB.alocacoes.salvarRemoto(
+            { escalaId, cpf: usuario.cpf, instrumento },
+            escala?.remotoId
+          );
+          if (!resultado.ok) {
+            window.__7tomToast?.exibir('Sem conexão — alocação salva localmente.', 'aviso');
+          }
           fechar();
           renderizar({ id: String(escalaId) });
         } catch (e) {
@@ -601,10 +698,6 @@ function _vincularSelecaoMembro(escopo, listaUsuarios, modal, tela, escalaId, fe
   });
 }
 
-
-/* ═══════════════════════════════════════════════════════════════════
-   ■ CARREGAMENTO E RENDERIZAÇÃO
-═══════════════════════════════════════════════════════════════════ */
 async function renderizar(params = {}) {
   const tela = document.getElementById(ID_TELA);
   if (!tela) return;
@@ -621,7 +714,11 @@ async function renderizar(params = {}) {
   try {
     if (!escalaId) throw new Error('ID de escala não fornecido.');
 
-    // Carrega escala, alocações e dados das músicas em paralelo
+    const sessao = Auth.usuario;
+    if (sessao?.path) {
+      await DB.escalas.sincronizarDeRemoto(sessao.path);
+    }
+
     const [escala, alocacoesRaw] = await Promise.all([
       DB.escalas.buscarPorId(escalaId),
       DB.alocacoes.buscarPorEscala(escalaId),
@@ -629,7 +726,6 @@ async function renderizar(params = {}) {
 
     if (!escala) throw new Error('Escala não encontrada.');
 
-    // Carrega músicas e usuários em paralelo
     const [musicas, usuarios] = await Promise.all([
       Promise.all((escala.musicaIds ?? []).map(id => DB.musicas.buscarPorId(id))),
       Auth.podeGerenciar() ? DB.usuarios.listarTodos() : Promise.resolve([]),
@@ -637,7 +733,6 @@ async function renderizar(params = {}) {
 
     const musicasValidas = musicas.filter(Boolean);
 
-    // Verifica repetições no mesmo dia
     const isoHoje = Agenda.paraISO(new Date());
     const escalasHoje = escala.dataISO === isoHoje
       ? await DB.escalas.listarPorPeriodo(escala.dataISO, escala.dataISO)
@@ -655,7 +750,7 @@ async function renderizar(params = {}) {
 
     const html = `
       <div class="inner-page escala-inner">
-        ${htmlCabecalho(escala, null)}
+        ${htmlCabecalho(escala, null, podeGer)}
         ${htmlAlertas(alertas)}
         ${htmlSecaoMusicas(musicasValidas, podeGer, escalaId)}
         ${htmlSecaoEquipe(alocacoesRaw, usuarios, podeGer, escalaId)}
@@ -680,20 +775,16 @@ async function renderizar(params = {}) {
   }
 }
 
-
-/* ═══════════════════════════════════════════════════════════════════
-   ■ LISTENERS
-═══════════════════════════════════════════════════════════════════ */
 function _vincularEventos(tela, escala) {
-  // Voltar
   tela.querySelector('#btn-voltar-escala')
     ?.addEventListener('click', () => Router.voltar());
 
-  // Imprimir
   tela.querySelector('#btn-imprimir-escala')
     ?.addEventListener('click', () => window.print());
 
-  // Navegar (cifra, etc.)
+  tela.querySelector('#btn-editar-escala')
+    ?.addEventListener('click', () => _abrirModalEditarEscala(tela, escala));
+
   tela.querySelectorAll('[data-navegar]').forEach(btn => {
     btn.addEventListener('click', () => {
       const rota = btn.dataset.navegar;
@@ -703,7 +794,6 @@ function _vincularEventos(tela, escala) {
     });
   });
 
-  // Remover música (gestor)
   tela.querySelectorAll('.escala-btn-remover-musica').forEach(btn => {
     btn.addEventListener('click', async () => {
       const escId   = Number(btn.dataset.escalaId);
@@ -711,26 +801,30 @@ function _vincularEventos(tela, escala) {
       const escala  = await DB.escalas.buscarPorId(escId);
       if (!escala) return;
       escala.musicaIds = (escala.musicaIds ?? []).filter(id => id !== musId);
-      await DB.escalas.salvar(escala);
+      const resultado = await DB.escalas.salvarRemoto(escala, Auth.usuario?.path);
+      if (!resultado.ok) {
+        window.__7tomToast?.exibir('Sem conexão — removido localmente, será sincronizado depois.', 'aviso');
+      }
       renderizar({ id: String(escId) });
     });
   });
 
-  // Adicionar música (gestor) — abre o modal de seleção do catálogo
   tela.querySelector('#btn-adicionar-musica')
     ?.addEventListener('click', () => _abrirModalAdicionarMusica(tela, escala.id));
 
-  // Alocar membro (gestor) — abre o modal de seleção de usuários
   tela.querySelector('#btn-alocar-membro')
     ?.addEventListener('click', () => _abrirModalAlocar(tela, escala.id));
 
-  // Remover membro alocado (gestor)
   tela.querySelectorAll('.escala-btn-remover-membro').forEach(btn => {
     btn.addEventListener('click', async () => {
       const escId = Number(btn.dataset.escalaId);
       const cpf   = btn.dataset.cpf;
       try {
-        await DB.alocacoes.remover(escId, cpf);
+        const escalaAtual = await DB.escalas.buscarPorId(escId);
+        const resultado = await DB.alocacoes.removerRemoto(escId, cpf, escalaAtual?.remotoId);
+        if (!resultado.ok) {
+          window.__7tomToast?.exibir('Sem conexão — removido localmente.', 'aviso');
+        }
         renderizar({ id: String(escId) });
       } catch (e) {
         console.error('[TelaEscala] Erro ao remover membro:', e);
@@ -738,23 +832,23 @@ function _vincularEventos(tela, escala) {
     });
   });
 
-  // Salvar observações
   tela.querySelector('#btn-salvar-obs')?.addEventListener('click', async (ev) => {
-    const escId    = Number(ev.target.dataset.escalaId);
-    const campoObs = tela.querySelector('#campo-observacoes');
-    const obs      = campoObs?.value ?? '';
+    const escId = Number(ev.target.dataset.escalaId);
+    const obs   = tela.querySelector('#campo-observacoes')?.value ?? '';
 
     try {
       const escala = await DB.escalas.buscarPorId(escId);
-      if (!escala) return;
+      if (!escala) throw new Error('Escala não encontrada.');
       escala.observacoes = obs;
-      await DB.escalas.salvar(escala);
-
-      // Fecha o teclado no mobile para o toast ficar visível
-      campoObs?.blur();
+      const resultado = await DB.escalas.salvarRemoto(escala, Auth.usuario?.path);
 
       _mostrarFeedback(ev.target, 'Salvo!');
-      window.__7tomToast?.exibir('Observações salvas com sucesso!', 'sucesso');
+      window.__7tomToast?.exibir(
+        resultado.ok
+          ? 'Observações salvas e sincronizadas!'
+          : 'Sem conexão — salvo localmente, será sincronizado depois.',
+        resultado.ok ? 'sucesso' : 'aviso'
+      );
     } catch (e) {
       console.error('[TelaEscala] Erro ao salvar observações:', e);
       window.__7tomToast?.exibir('Não foi possível salvar as observações. Tente novamente.', 'erro');
@@ -769,10 +863,6 @@ function _mostrarFeedback(btn, msg) {
   setTimeout(() => { btn.textContent = original; btn.disabled = false; }, 1800);
 }
 
-
-/* ═══════════════════════════════════════════════════════════════════
-   ■ INIT
-═══════════════════════════════════════════════════════════════════ */
 function init() {
   garantirTelaNoDom();
   document.addEventListener('7tom:rota-entrada', (ev) => {
