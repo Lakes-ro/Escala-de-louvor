@@ -614,6 +614,11 @@ async function _abrirModalAlocar(tela, escalaId) {
 
   let alocacoesAtuais, todosUsuarios;
   try {
+    const sessao = Auth.usuario;
+    if (sessao?.path) {
+      await DB.usuarios.sincronizarDeRemoto(sessao.path);
+    }
+
     [alocacoesAtuais, todosUsuarios] = await Promise.all([
       DB.alocacoes.buscarPorEscala(escalaId),
       DB.usuarios.listarTodos(),

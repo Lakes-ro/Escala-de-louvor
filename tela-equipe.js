@@ -502,6 +502,11 @@ async function renderizar() {
   </div>`;
 
   try {
+    const sessao = Auth.usuario;
+    if (sessao?.path) {
+      await DB.usuarios.sincronizarDeRemoto(sessao.path);
+    }
+
     _estado.membros = await DB.usuarios.listarTodos();
     aplicarFiltros();
 

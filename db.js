@@ -274,6 +274,61 @@ const usuarios = {
       tx.objectStore('usuarios').delete(cpf)
     );
   },
+
+  /**
+   * Baixa a equipe (todos os usuários) do path no Supabase via
+   * listar_usuarios_por_path e espelha no IndexedDB local. Sem essa
+   * função, a tela de Equipe e o modal "Alocar Membro" só enxergavam
+   * o que já existia localmente no próprio aparelho — um membro
+   * criado em outro dispositivo nunca aparecia aqui, mesmo já salvo
+   * no Supabase. Não retorna nem grava `senha`/`email` (o Supabase
+   * já nem devolve esses campos nessa RPC, por segurança).
+   * @param {string} path
+   * @returns {Promise<Array|null>}
+   */
+  async sincronizarDeRemoto(path) {
+    if (!path) return null;
+
+    let data, error;
+    try {
+      ({ data, error } = await supabase.rpc('listar_usuarios_por_path', {
+        path_usuario: path,
+      }));
+    } catch (e) {
+      console.warn('[DB 7° Tom] Sem conexão — usando cache local de equipe.', e.message);
+      return null;
+    }
+
+    if (error) {
+      console.warn('[DB 7° Tom] Erro ao buscar equipe do Supabase:', error.message);
+      return null;
+    }
+
+    const db = await abrirConexao();
+    await new Promise((resolve, reject) => {
+      const tx    = db.transaction('usuarios', 'readwrite');
+      const store = tx.objectStore('usuarios');
+
+      (data ?? []).forEach(remoto => {
+        store.put({
+          cpf:                   remoto.cpf,
+          nome:                  remoto.nome,
+          papel:                 remoto.funcao_id,
+          instrumentoPrincipal:  remoto.instrumento_principal ?? '',
+          instrumentos:          remoto.instrumentos ?? [],
+          path:                  remoto.path,
+          ativo:                 remoto.ativo,
+          senhaProvisoria:       remoto.senha_provisoria,
+          atualizadoEm:          new Date().toISOString(),
+        });
+      });
+
+      tx.oncomplete = () => resolve();
+      tx.onerror    = () => reject(tx.error);
+    });
+
+    return data ?? [];
+  },
 };
 
 /* ═══════════════════════════════════════════════════════════════════
