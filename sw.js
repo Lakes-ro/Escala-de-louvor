@@ -5,13 +5,19 @@
    ■ VERSÃO & NOMES DE CACHE
    Incrementar VERSAO_CACHE invalida e reconstrói todos os caches.
 ═══════════════════════════════════════════════════════════════════ */
-const VERSAO_CACHE   = 'v6';
+const VERSAO_CACHE   = 'v10';
 const CACHE_SHELL    = `7tom-shell-${VERSAO_CACHE}`;
 const CACHE_ASSETS   = `7tom-assets-${VERSAO_CACHE}`;
 const CACHE_FONTES   = `7tom-fontes-${VERSAO_CACHE}`;
+const CACHE_CDN      = `7tom-cdn-${VERSAO_CACHE}`;
 
 // Todos os caches que pertencem a esta versão
-const CACHES_VALIDOS = [CACHE_SHELL, CACHE_ASSETS, CACHE_FONTES];
+const CACHES_VALIDOS = [CACHE_SHELL, CACHE_ASSETS, CACHE_FONTES, CACHE_CDN];
+
+/* Biblioteca do Supabase (vem do CDN). Sem ela em cache, db.js não carrega
+   e o app inteiro não abre sem internet. Mesma versão fixada em db-supabase.js. */
+const URL_SUPABASE = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/+esm';
+const ORIGEM_CDN   = 'https://cdn.jsdelivr.net';
 
 
 /* ═══════════════════════════════════════════════════════════════════
@@ -23,8 +29,27 @@ const SHELL_OBRIGATORIO = [
   './',
   './index.html',
   './style.css',
-  './app.js',
+  './style-telas.css',
+  './style-componentes.css',
   './manifest.json',
+  './app.js',
+  './router.js',
+  './auth.js',
+  './db.js',
+  './db-supabase.js',
+  './agenda.js',
+  './cifras.js',
+  './dropdown.js',
+  './analise-audio.js',
+  './analise-worker.js',
+  './tela-dashboard.js',
+  './tela-escalas.js',
+  './tela-escala.js',
+  './tela-cifra.js',
+  './tela-musicas.js',
+  './tela-equipe.js',
+  './tela-eventos.js',
+  './tela-perfil.js',
 ];
 
 /* Assets opcionais — falha não impede a instalação */
@@ -65,6 +90,13 @@ self.addEventListener('install', (evento) => {
             console.warn(`[SW 7° Tom] Asset opcional falhou: ${url}`, erro)
           )
         )
+      );
+
+      // Biblioteca do Supabase: tentativa no install (não bloqueia se falhar;
+      // o fetch abaixo guarda o resto dos módulos na primeira abertura online)
+      const cacheCdn = await caches.open(CACHE_CDN);
+      await cacheCdn.add(URL_SUPABASE).catch(erro =>
+        console.warn('[SW 7° Tom] Supabase não foi para o cache no install:', erro)
       );
 
       // Ativa imediatamente sem esperar o tab fechar
@@ -273,6 +305,14 @@ self.addEventListener('fetch', (evento) => {
   if (eFonte(url)) {
     evento.respondWith(
       staleWhileRevalidate(requisicao, CACHE_FONTES)
+    );
+    return;
+  }
+
+  // ── Módulos do CDN (supabase-js e seus imports internos) ──
+  if (url.origin === ORIGEM_CDN) {
+    evento.respondWith(
+      staleWhileRevalidate(requisicao, CACHE_CDN)
     );
     return;
   }

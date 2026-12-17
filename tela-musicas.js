@@ -31,6 +31,13 @@
  *    'sugerir_musica') continua definido em `sugerirMusica()` para
  *    uso futuro, mas não é mais chamado automaticamente ao salvar —
  *    foi substituído pela sincronização direta acima.
+ *
+ *  ANÁLISE AUTOMÁTICA DE ACORDES (analise-audio.js):
+ *    • Ao escolher um resultado da busca, a prévia (30 s, a única
+ *      parte que a API pública fornece) é analisada em background.
+ *    • Ao anexar o arquivo de áudio completo, a faixa inteira é
+ *      analisada (0:00 → último compasso). O mapa de acordes é salvo
+ *      em DB.config (`mapa-acordes:<id>`) e a cifra já nasce pronta.
  * ═══════════════════════════════════════════════════════════════════
  */
 
@@ -41,6 +48,7 @@ import { Router }   from './router.js';
 import { DB }       from './db.js';
 import { Cifras }   from './cifras.js';
 import { supabase } from './db-supabase.js';
+import { AnaliseAudio } from './analise-audio.js';
 
 const ID_TELA = 'tela-musicas';
 
@@ -145,6 +153,7 @@ async function buscarNaAPI(termo) {
     const json = await res.json();
     const resultados = (json.results ?? []).map(r => ({
       titulo:  r.trackName  ?? '',
+      previewUrl: r.previewUrl ?? '',
       artista: r.artistName ?? '',
       // artworkUrl100 é maior/mais nítida; artworkUrl60 como reserva.
       capa:    r.artworkUrl100 ?? r.artworkUrl60 ?? '',
@@ -303,6 +312,8 @@ function inicializarBuscaAPI() {
           ? `[Letra importada — adicione os acordes]\n\n${letra}`
           : '[Letra não encontrada automaticamente — cole ou digite manualmente abaixo]';
       }
+      // Importação automática: analisa a prévia em background
+      _analisarPrevia(item);
     });
   }, DEBOUNCE_MS);
 
@@ -316,6 +327,146 @@ function inicializarBuscaAPI() {
     if (!container.contains(ev.target)) container.querySelector('.busca-sugestoes')?.remove();
   };
   document.addEventListener('click', _listenerFecharSugestoes, { capture: true });
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   ■ ANÁLISE AUTOMÁTICA DE ACORDES (áudio → cifra)
+═══════════════════════════════════════════════════════════════════ */
+
+/** Mapa de acordes da análise em andamento/concluída no modal aberto. */
+let _mapaAtual  = null;
+/** Grade de acordes que foi inserida no campo da cifra (para re-análises). */
+let _ultimaGrade = '';
+/** Cópia do último áudio analisado (a decodificação consome o original): permite reanalisar com outro compasso. */
+let _ultimoAudio = null;
+/** Evita duas análises simultâneas no mesmo modal. */
+let _analisando  = false;
+
+function _statusAnalise(msg, pct = null) {
+  const status = document.getElementById('fm-analise-status');
+  const wrap   = document.getElementById('fm-analise-progresso');
+  const barra  = document.getElementById('fm-analise-barra');
+  if (status) status.textContent = msg ?? '';
+  if (wrap && barra) {
+    wrap.hidden = pct === null;
+    if (pct !== null) barra.style.width = `${Math.max(0, Math.min(100, pct))}%`;
+  }
+}
+
+/** Remove os textos provisórios que a busca de letra deixa no campo. */
+function _limparPlaceholders(texto) {
+  return (texto ?? '')
+    .replace(/^Buscando letra…\s*/u, '')
+    .replace(/^\[Letra (importada|não encontrada)[^\n]*\n*/u, '')
+    .trim();
+}
+
+function _aplicarMapaNoFormulario(mapa) {
+  const grade = AnaliseAudio.gerarTextoCifra(mapa);
+  mapa.cifra_gerada = grade;
+
+  const campo = document.getElementById('fm-cifra');
+  if (campo) {
+    let base = campo.value;
+    if (_ultimaGrade && base.startsWith(_ultimaGrade)) {
+      base = base.slice(_ultimaGrade.length).replace(/^\s*\(Letra\)\s*/u, '');
+    }
+    base = _limparPlaceholders(base);
+    campo.value = base ? `${grade}\n\n(Letra)\n${base}` : grade;
+    _ultimaGrade = grade;
+  }
+
+  const selTom = document.getElementById('fm-tom');
+  if (selTom && !selTom.value && mapa.analise.tom_detectado) {
+    selTom.value = mapa.analise.tom_detectado;
+  }
+}
+
+const _AVISOS_TEXTO = Object.freeze({
+  'simplificado_para_triades':                'áudio difícil — acordes simplificados para tríades',
+  'baixa_confianca_audio_ruidoso_ou_ao_vivo': 'baixa confiança (áudio ruidoso ou ao vivo) — revise os acordes',
+  'andamento_instavel_versao_ao_vivo_provavel': 'andamento instável (provável versão ao vivo)',
+  'audio_curto_apenas_trecho_analisado':      'apenas um trecho foi analisado',
+});
+
+/**
+ * Executa a análise (Web Worker) e aplica o resultado no formulário.
+ * @param {ArrayBuffer} buffer
+ * @param {{ origem: 'arquivo'|'previa', titulo?: string, artista?: string }} meta
+ */
+async function _executarAnalise(buffer, meta) {
+  if (_analisando) {
+    _statusAnalise('Aguarde a análise atual terminar e escolha o áudio de novo.', null);
+    return;
+  }
+  _analisando = true;
+  const selCompasso = document.getElementById('fm-compasso');
+  if (selCompasso) selCompasso.disabled = true;
+
+  try {
+    // Guarda uma cópia: decodeAudioData consome o ArrayBuffer original.
+    _ultimoAudio = { buffer: buffer.slice(0), meta };
+
+    _statusAnalise('Analisando acordes…', 1);
+    const mapa = await AnaliseAudio.analisar(buffer, {
+      ...meta,
+      compasso: selCompasso?.value || '4/4',
+      onProgresso: (p, etapa) => _statusAnalise(`${etapa} ${p}%`, p),
+    });
+
+    _mapaAtual = mapa;
+    _aplicarMapaNoFormulario(mapa);
+
+    const a = mapa.analise;
+    const avisos = a.avisos.map(k => _AVISOS_TEXTO[k]).filter(Boolean);
+    const parcial = a.cobertura !== 'completa'
+      ? ' Prévia de ~30 s: anexe o arquivo completo para cifrar a música inteira.'
+      : '';
+    _statusAnalise(
+      `Pronto: ${a.bpm_global} BPM · compasso ${a.compasso} · tom ${a.tom_detectado} · ${mapa.acordes.length} acordes.`
+      + parcial + (avisos.length ? ` Atenção: ${avisos.join('; ')}.` : ''),
+      null
+    );
+  } catch (e) {
+    console.error('[tela-musicas] Análise de áudio falhou:', e);
+    _statusAnalise('Não foi possível analisar este áudio. Você pode digitar a cifra manualmente.', null);
+  } finally {
+    _analisando = false;
+    if (selCompasso) selCompasso.disabled = false;
+  }
+}
+
+async function _analisarPrevia(item) {
+  if (!item.previewUrl) return;
+  try {
+    _statusAnalise('Baixando prévia para análise…', 1);
+    const res = await fetch(item.previewUrl);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const buffer = await res.arrayBuffer();
+    await _executarAnalise(buffer, { origem: 'previa', titulo: item.titulo, artista: item.artista });
+  } catch (e) {
+    console.warn('[tela-musicas] Prévia indisponível para análise:', e.message);
+    _statusAnalise('Prévia indisponível (offline ou bloqueada). Anexe o arquivo de áudio para extrair os acordes.', null);
+  }
+}
+
+function inicializarAnaliseArquivo() {
+  // Trocar o compasso (4/4, 3/4, 6/8) reanalisa o mesmo áudio sem pedir o arquivo de novo.
+  document.getElementById('fm-compasso')?.addEventListener('change', () => {
+    if (_ultimoAudio) _executarAnalise(_ultimoAudio.buffer.slice(0), _ultimoAudio.meta);
+  });
+
+  const input = document.getElementById('fm-audio-arquivo');
+  input?.addEventListener('change', async () => {
+    const arquivo = input.files?.[0];
+    if (!arquivo) return;
+    const buffer = await arquivo.arrayBuffer();
+    await _executarAnalise(buffer, {
+      origem: 'arquivo',
+      titulo:  document.getElementById('fm-titulo')?.value.trim() ?? '',
+      artista: document.getElementById('fm-autor')?.value.trim()  ?? '',
+    });
+  });
 }
 
 async function sugerirMusica(dados) {
@@ -424,6 +575,30 @@ function htmlFormMusica(musica = null) {
               Para louvor/gospel nacional, é comum precisar colar a letra manualmente no campo abaixo.
             </span>
             <span id="fm-busca-status" class="campo-dica"></span>
+          </div>
+
+          <!-- Extração automática de acordes -->
+          <div class="campo-grupo">
+            <label class="campo-label" for="fm-audio-arquivo">Extrair acordes do áudio</label>
+            <input id="fm-audio-arquivo" class="campo-input campo-input-arquivo"
+              type="file" accept="audio/*" />
+            <div class="campo-grupo">
+              <label class="campo-label" for="fm-compasso">Compasso da música</label>
+              <select id="fm-compasso" class="cifra-tom-select">
+                <option value="4/4" selected>4/4 (padrão)</option>
+                <option value="3/4">3/4 (valsa)</option>
+                <option value="6/8">6/8 (dois pulsos)</option>
+              </select>
+              <span class="campo-dica">Ao trocar, o áudio já anexado é analisado de novo.</span>
+            </div>
+            <div class="analise-progresso" id="fm-analise-progresso" hidden>
+              <div class="analise-progresso-barra" id="fm-analise-barra"></div>
+            </div>
+            <span id="fm-analise-status" class="campo-dica" role="status" aria-live="polite"></span>
+            <span class="campo-dica">
+              Anexe o arquivo completo (mp3, m4a, wav) para cifrar do primeiro ao último compasso.
+              Ao escolher um resultado da busca acima, a prévia de 30 s é analisada automaticamente.
+            </span>
           </div>
 
           <div class="campo-grupo">
@@ -830,8 +1005,15 @@ function _abrirModal(tela, musica) {
   document.getElementById('btn-cancelar-musica')?.addEventListener('click', fechar);
   modal.addEventListener('click', ev => { if (ev.target === modal) fechar(); });
 
-  // Inicializa busca externa e o dropdown customizado de Coleção
+  // Estado da análise é sempre por modal aberto
+  _mapaAtual   = null;
+  _ultimaGrade = '';
+  _ultimoAudio = null;
+  _analisando  = false;
+
+  // Inicializa busca externa, análise de áudio e o dropdown customizado de Coleção
   inicializarBuscaAPI();
+  inicializarAnaliseArquivo();
   _inicializarSelectColecao();
 
   // Abre uma busca no Cifra Club em nova aba, usando título+autor já
@@ -875,6 +1057,9 @@ function _abrirModal(tela, musica) {
       // para gravação local com pendenteSync=true e nunca lança
       // erro nesse caso — o catch abaixo só pega falha real de
       // gravação (ex: IndexedDB indisponível).
+      // O mapa de acordes vai junto: DB.musicas.salvarRemoto guarda o mapa
+      // sob o ID definitivo (ou temporário, se estiver offline) e o envia
+      // ao catálogo compartilhado quando a migração de extras existir.
       const resultado = await DB.musicas.salvarRemoto({
         ...(musica ?? {}),
         titulo,
@@ -882,7 +1067,7 @@ function _abrirModal(tela, musica) {
         tom:     fd.get('tom')      ?? '',
         cifra:   fd.get('cifra')    ?? '',
         colecao: fd.get('colecao')  ?? '',
-      }, sessao?.path);
+      }, sessao?.path, _mapaAtual ?? undefined);
 
       if (btn) {
         btn.innerHTML = resultado.ok

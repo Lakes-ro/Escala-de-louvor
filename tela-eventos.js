@@ -325,7 +325,7 @@ async function renderizar() {
         </div>
 
         <p class="campo-dica" style="margin-bottom:var(--esp-2)">
-          Confirme sua presença voluntariamente. Não há cobrança.
+          Se puder participar, é só responder. Sua resposta ajuda a liderança a se organizar.
         </p>
 
         <div id="eventos-lista" aria-live="polite">

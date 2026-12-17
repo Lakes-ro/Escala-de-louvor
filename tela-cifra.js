@@ -13,14 +13,19 @@
  *    • Visualizador de partitura PDF integrado (se houver)
  *    • Wake Lock: tela não apaga durante a leitura no celular
  *    • Impressão limpa via @media print
+ *    • Cifra extraída de áudio (analise-audio.js): faixa com BPM/tom,
+ *      avisos de confiança, revisão acorde a acorde (baixa confiança
+ *      destacada) e edição livre do texto da cifra
  * ═══════════════════════════════════════════════════════════════════
  */
 
 'use strict';
 
+import { Auth }   from './auth.js';
 import { Router } from './router.js';
 import { DB }     from './db.js';
 import { Cifras } from './cifras.js';
+import { AnaliseAudio } from './analise-audio.js';
 
 const ID_TELA = 'tela-cifra';
 
@@ -30,6 +35,8 @@ const IC = Object.freeze({
   menos:   `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"/></svg>`,
   pdf:     `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>`,
   imprimir:`<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>`,
+  editar:  `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>`,
+  fechar:  `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`,
   nota:    `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>`,
 });
 
@@ -156,6 +163,199 @@ function htmlControles(musica, tomAtual) {
 
 
 /* ═══════════════════════════════════════════════════════════════════
+   ■ CIFRA EXTRAÍDA DE ÁUDIO — FAIXA INFORMATIVA E EDIÇÃO
+═══════════════════════════════════════════════════════════════════ */
+const REGEX_ACORDE_VALIDO = /^[A-G][#b]?(?:m|M|maj|min|aug|dim|sus|add)?(?:\d+)?(?:[#b]\d+)?(?:\/[A-G][#b]?)?$/;
+
+const AVISOS_TEXTO = Object.freeze({
+  'simplificado_para_triades':                  'Áudio difícil: acordes simplificados para tríades.',
+  'baixa_confianca_audio_ruidoso_ou_ao_vivo':   'Baixa confiança (áudio ruidoso ou ao vivo): revise os acordes.',
+  'andamento_instavel_versao_ao_vivo_provavel': 'Andamento instável (provável versão ao vivo).',
+  'audio_curto_apenas_trecho_analisado':        'Apenas um trecho do áudio foi analisado.',
+});
+
+function _mmss(ms) {
+  const t = Math.floor(ms / 1000);
+  return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
+}
+
+function htmlBannerAnalise(mapa) {
+  if (!mapa?.analise) return '';
+  const a = mapa.analise;
+  const avisos = (a.avisos ?? []).map(k => AVISOS_TEXTO[k]).filter(Boolean);
+  if (a.cobertura !== 'completa') {
+    avisos.push('Análise feita só com a prévia. Para cifrar a música inteira, anexe o áudio completo ao editar a música.');
+  }
+  const editado = mapa.revisao?.editado_por_usuario ? ' · revisada' : '';
+
+  return `
+    <div class="cifra-analise-info" role="note">
+      <span>Cifra extraída do áudio${editado}</span>
+      <span><strong>${a.bpm_global}</strong> BPM</span>
+      <span>Tom <strong>${a.tom_detectado}</strong></span>
+      <span>${a.compasso}</span>
+      <div class="cifra-analise-acoes">
+        <button class="btn-acao-pequeno" id="btn-revisar-acordes" type="button">
+          ${IC.editar} Revisar acordes
+        </button>
+      </div>
+      ${avisos.map(t => `<span class="cifra-analise-aviso">⚠ ${t}</span>`).join('')}
+    </div>
+  `;
+}
+
+async function _salvarCifra(musica, novaCifra) {
+  const resultado = await DB.musicas.salvarRemoto({ ...musica, cifra: novaCifra }, Auth.usuario?.path);
+  window.__7tomToast?.exibir('Cifra salva.', 'sucesso');
+  // Música criada offline ganha ID definitivo ao sincronizar: reabre pelo ID atual.
+  const idAtual = resultado?.musica?.id ?? musica.id;
+  renderizar({ id: String(idAtual) });
+}
+
+function _abrirEditorTexto(tela, musica, textoAtual) {
+  document.getElementById('modal-editar-cifra')?.remove();
+  tela.insertAdjacentHTML('beforeend', `
+    <div class="modal-overlay" id="modal-editar-cifra" role="dialog"
+      aria-modal="true" aria-labelledby="modal-editar-cifra-titulo">
+      <div class="modal-caixa">
+        <div class="modal-cabecalho">
+          <h2 id="modal-editar-cifra-titulo">Editar cifra</h2>
+          <button class="btn-icone" id="btn-fechar-editar-cifra" type="button" aria-label="Fechar">${IC.fechar}</button>
+        </div>
+        <div class="campo-grupo">
+          <textarea id="ec-texto" class="campo-input campo-textarea" rows="16"
+            aria-label="Texto da cifra"></textarea>
+          <span class="campo-dica">Use [Acorde] no ponto exato da sílaba e (Refrão) para títulos de seção.</span>
+        </div>
+        <div class="modal-rodape">
+          <button type="button" class="btn-secundario" id="btn-cancelar-editar-cifra">Cancelar</button>
+          <button type="button" class="btn-primario" id="btn-salvar-editar-cifra">Salvar cifra</button>
+        </div>
+      </div>
+    </div>`);
+
+  const modal  = document.getElementById('modal-editar-cifra');
+  const fechar = () => modal.remove();
+  document.getElementById('ec-texto').value = textoAtual ?? '';
+  document.getElementById('btn-fechar-editar-cifra')?.addEventListener('click', fechar);
+  document.getElementById('btn-cancelar-editar-cifra')?.addEventListener('click', fechar);
+  modal.addEventListener('click', ev => { if (ev.target === modal) fechar(); });
+
+  document.getElementById('btn-salvar-editar-cifra')?.addEventListener('click', async ev => {
+    ev.target.disabled = true;
+    try {
+      await _salvarCifra(musica, document.getElementById('ec-texto').value);
+      fechar();
+    } catch (e) {
+      console.error('[TelaCifra] Erro ao salvar cifra:', e);
+      ev.target.disabled = false;
+      window.__7tomToast?.exibir('Não foi possível salvar a cifra.', 'erro');
+    }
+  });
+}
+
+function _abrirEditorAcordes(tela, musica, mapa) {
+  document.getElementById('modal-acordes')?.remove();
+
+  let secaoAtual = null;
+  const itens = mapa.acordes.map((a, i) => {
+    const cabec = a.secao !== secaoAtual
+      ? `<li class="acordes-editor-secao">${a.secao || 'Cifra'}</li>` : '';
+    secaoAtual = a.secao;
+    const baixa = a.confianca < 0.5;
+    return `${cabec}
+      <li class="acordes-editor-item ${baixa ? 'acordes-editor-item-baixa' : ''}">
+        <span class="acordes-editor-pos">Comp. ${Math.max(1, a.compasso)}.${a.batida}</span>
+        <input class="campo-input acordes-editor-input" data-i="${i}" data-original="${a.acorde}"
+          value="${a.acorde}" maxlength="12" autocomplete="off" spellcheck="false"
+          aria-label="Acorde no compasso ${Math.max(1, a.compasso)}" />
+        <span class="acordes-editor-tempo">${_mmss(a.inicio_ms)}</span>
+        <span class="acordes-editor-conf">${Math.round(a.confianca * 100)}%</span>
+      </li>`;
+  }).join('');
+
+  tela.insertAdjacentHTML('beforeend', `
+    <div class="modal-overlay" id="modal-acordes" role="dialog"
+      aria-modal="true" aria-labelledby="modal-acordes-titulo">
+      <div class="modal-caixa">
+        <div class="modal-cabecalho">
+          <h2 id="modal-acordes-titulo">Revisar acordes</h2>
+          <button class="btn-icone" id="btn-fechar-acordes" type="button" aria-label="Fechar">${IC.fechar}</button>
+        </div>
+        <p class="campo-dica" style="margin-bottom:var(--esp-3)">
+          Trechos destacados têm baixa confiança. Corrija o que estiver diferente do áudio.
+        </p>
+        <ul class="acordes-editor-lista">${itens}</ul>
+        <p id="ea-erro" class="campo-erro" hidden role="alert"></p>
+        <div class="modal-rodape">
+          <button type="button" class="btn-secundario" id="btn-cancelar-acordes">Cancelar</button>
+          <button type="button" class="btn-primario" id="btn-salvar-acordes">Salvar revisão</button>
+        </div>
+      </div>
+    </div>`);
+
+  const modal  = document.getElementById('modal-acordes');
+  const fechar = () => modal.remove();
+  document.getElementById('btn-fechar-acordes')?.addEventListener('click', fechar);
+  document.getElementById('btn-cancelar-acordes')?.addEventListener('click', fechar);
+  modal.addEventListener('click', ev => { if (ev.target === modal) fechar(); });
+
+  document.getElementById('btn-salvar-acordes')?.addEventListener('click', async ev => {
+    const erroEl = document.getElementById('ea-erro');
+    const inputs = [...modal.querySelectorAll('.acordes-editor-input')];
+    let invalido = null, editados = 0;
+
+    inputs.forEach(inp => {
+      const v = inp.value.trim();
+      inp.classList.toggle('estado-erro', !REGEX_ACORDE_VALIDO.test(v));
+      if (!REGEX_ACORDE_VALIDO.test(v) && !invalido) invalido = inp;
+    });
+    if (invalido) {
+      erroEl.textContent = 'Há acordes inválidos (ex.: C, Am7, F#m, G/B). Corrija os campos em vermelho.';
+      erroEl.hidden = false;
+      invalido.focus();
+      return;
+    }
+    erroEl.hidden = true;
+
+    inputs.forEach(inp => {
+      const v = inp.value.trim();
+      if (v !== inp.dataset.original) {
+        const a = mapa.acordes[Number(inp.dataset.i)];
+        a.acorde = v; a.confianca = 1; a.editado = true;
+        editados++;
+      }
+    });
+
+    const grade = AnaliseAudio.gerarTextoCifra(mapa);
+    let cifra   = musica.cifra ?? '';
+    const antiga = mapa.cifra_gerada ?? '';
+
+    if (antiga && cifra.startsWith(antiga)) cifra = grade + cifra.slice(antiga.length);
+    else if (!cifra.trim())                 cifra = grade;
+    else if (window.confirm('A cifra foi editada manualmente. Substituir todo o texto pela grade de acordes revisada?')) cifra = grade;
+    else return;
+
+    ev.target.disabled = true;
+    try {
+      mapa.cifra_gerada = grade;
+      mapa.revisao = {
+        editado_por_usuario: true,
+        acordes_editados: (mapa.revisao?.acordes_editados ?? 0) + editados,
+      };
+      await DB.config.set(`mapa-acordes:${musica.id}`, mapa);
+      await _salvarCifra(musica, cifra);
+      fechar();
+    } catch (e) {
+      console.error('[TelaCifra] Erro ao salvar revisão:', e);
+      ev.target.disabled = false;
+      window.__7tomToast?.exibir('Não foi possível salvar a revisão.', 'erro');
+    }
+  });
+}
+
+
+/* ═══════════════════════════════════════════════════════════════════
    ■ RENDERIZAÇÃO PRINCIPAL
 ═══════════════════════════════════════════════════════════════════ */
 async function renderizar(params = {}) {
@@ -180,7 +380,13 @@ async function renderizar(params = {}) {
     const musica = await DB.musicas.buscarPorId(musicaId);
     if (!musica) throw new Error('Música não encontrada.');
 
-    const tomInicial  = musica.tom || Cifras.detectarTom(musica.cifra) || 'C';
+    // Mapa de acordes extraído do áudio (se a música foi analisada)
+    let mapa = null;
+    try { mapa = await DB.config.get(`mapa-acordes:${musica.id}`); } catch { /* sem mapa */ }
+
+    const cifraTexto  = musica.cifra || (mapa ? AnaliseAudio.gerarTextoCifra(mapa) : '');
+    const musicaExib  = { ...musica, cifra: cifraTexto };
+    const tomInicial  = musica.tom || mapa?.analise?.tom_detectado || Cifras.detectarTom(cifraTexto) || 'C';
     const nomeTom     = Cifras.NOME_TOM[tomInicial] ?? tomInicial;
 
     tela.innerHTML = `
@@ -196,6 +402,10 @@ async function renderizar(params = {}) {
             <h1 class="cifra-titulo">${musica.titulo}</h1>
             <p class="cifra-subtitulo">${musica.autor || ''}</p>
           </div>
+          <button class="btn-icone" id="btn-editar-cifra"
+            type="button" aria-label="Editar cifra">
+            ${IC.editar}
+          </button>
           ${musica.urlPartitura ? `
             <button class="btn-icone" id="btn-toggle-pdf"
               type="button" aria-label="Ver partitura PDF" aria-pressed="false">
@@ -203,6 +413,8 @@ async function renderizar(params = {}) {
             </button>
           ` : ''}
         </div>
+
+        ${htmlBannerAnalise(mapa)}
 
         <!-- Barra de controles -->
         ${htmlControles(musica, tomInicial)}
@@ -230,10 +442,10 @@ async function renderizar(params = {}) {
 
     // Monta o componente de cifra interativo
     const visor      = tela.querySelector('#cifra-visor');
-    const componente = Cifras.criarComponenteCifra(visor, musica);
+    const componente = Cifras.criarComponenteCifra(visor, musicaExib);
     if (!componente) throw new Error('Erro ao criar componente de cifra.');
 
-    _vincularControles(tela, componente, musica);
+    _vincularControles(tela, componente, musica, mapa, cifraTexto);
 
   } catch (erro) {
     console.error('[TelaCifra 7° Tom]', erro);
@@ -254,7 +466,7 @@ async function renderizar(params = {}) {
 /* ═══════════════════════════════════════════════════════════════════
    ■ VINCULAÇÃO DE CONTROLES
 ═══════════════════════════════════════════════════════════════════ */
-function _vincularControles(tela, componente, musica) {
+function _vincularControles(tela, componente, musica, mapa = null, cifraTexto = '') {
   const selectTom  = tela.querySelector('#select-tom');
   const btnTomMais = tela.querySelector('#btn-tom-mais');
   const btnTomMenos= tela.querySelector('#btn-tom-menos');
@@ -316,6 +528,12 @@ function _vincularControles(tela, componente, musica) {
     btnPDF.classList.toggle('btn-icone-ativo', !aberto);
     tela.querySelector('.cifra-visor').hidden = !aberto;
   });
+
+  // Editar cifra (texto livre) e revisar acordes extraídos do áudio
+  tela.querySelector('#btn-editar-cifra')
+    ?.addEventListener('click', () => _abrirEditorTexto(tela, musica, cifraTexto));
+  tela.querySelector('#btn-revisar-acordes')
+    ?.addEventListener('click', () => _abrirEditorAcordes(tela, musica, mapa));
 
   // Imprimir
   tela.querySelector('#btn-imprimir-cifra')
