@@ -144,7 +144,7 @@ function iniciais(nome = '') {
 function htmlCardMembro(m) {
   const instrs = (m.instrumentos ?? []).join(', ') || '—';
   const cls    = COR_PAPEL[m.papel] ?? '';
-  const label  = PAPEIS.find(p => p.valor === m.papel)?.label ?? m.papel;
+  const label  = m.papel === 'root' ? 'Administrador' : (PAPEIS.find(p => p.valor === m.papel)?.label ?? m.papel);
   const ehRootLogado = _ehRootLogado();
   const ehEuMesmo = Auth.usuario?.cpf === m.cpf;
   const podeGerenciar = _podeGerenciarMembro(m);
@@ -180,14 +180,14 @@ function htmlCardMembro(m) {
           </button>
         ` : ''}
         ${podeGerenciar ? `
-        <button class="btn-icone btn-editar-membro" type="button"
+        <button class="btn-acao-pequeno btn-editar-membro" type="button"
           data-cpf="${m.cpf}" aria-label="Editar ${m.nome}">
-          ${IC.editar}
+          ${IC.editar} Editar
         </button>` : `<span class="campo-dica" title="Líderes são geridos pelo administrador">Gerido pelo administrador</span>`}
         ${podeGerenciar && !ehEuMesmo ? `
-          <button class="btn-icone btn-icone-perigoso btn-excluir-membro" type="button"
+          <button class="btn-acao-pequeno btn-acao-perigoso btn-excluir-membro" type="button"
             data-cpf="${m.cpf}" aria-label="Excluir ${m.nome}">
-            ${IC.lixo}
+            ${IC.lixo} Excluir
           </button>
         ` : ''}
       </div>

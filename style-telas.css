@@ -1005,3 +1005,7 @@ body:has(.nav-inferior:not([hidden])) .tela.tela-ativa {
   .acessos-no-acoes,
   .acessos-igreja { display: none !important; }
 }
+
+.btn-acao-perigoso { color: var(--cor-erro); }
+.btn-acao-perigoso:hover { background-color: var(--cor-erro-bg); }
+.membro-card-acoes { flex-wrap: wrap; justify-content: flex-end; }

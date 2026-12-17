@@ -326,3 +326,15 @@ export function encerrarSessoesMembro(uid, senhaConfirmacao) {
     token_input: _token, senha_confirmacao_input: senhaConfirmacao, membro_uid_input: uid,
   });
 }
+
+/** Ativa ou desativa a conta de um membro (pede a senha de quem gerencia). */
+export function definirAtivoMembro(uid, ativo, senhaConfirmacao) {
+  return _traducoes.editar_usuario({ cpf_alvo_input: uid, ativo_input: ativo, senha_admin_input: senhaConfirmacao });
+}
+
+/** Exclui definitivamente a conta de um membro (pede a senha de quem gerencia). */
+export function excluirMembro(uid, senhaConfirmacao) {
+  return _api('api_excluir_membro', {
+    token_input: _token, senha_confirmacao_input: senhaConfirmacao, membro_uid_input: uid,
+  });
+}

@@ -26,7 +26,7 @@
 
 import { Auth }   from './auth.js';
 import { Router } from './router.js';
-import { carregarAcessos, redefinirSenhaMembro, encerrarSessoesMembro } from './db-supabase.js';
+import { carregarAcessos, redefinirSenhaMembro, encerrarSessoesMembro, definirAtivoMembro, excluirMembro } from './db-supabase.js';
 
 const ID_TELA = 'tela-acessos';
 
@@ -272,7 +272,9 @@ function htmlNo(no, termo) {
         <div class="acessos-no-acoes">
           <button class="btn-acao-pequeno" type="button" data-acao="editar" data-uid="${esc(no.uid)}">Editar</button>
           <button class="btn-acao-pequeno" type="button" data-acao="senha" data-uid="${esc(no.uid)}">Nova senha</button>
-          ${no.sessoes > 0 ? `<button class="btn-acao-pequeno" type="button" data-acao="desconectar" data-uid="${esc(no.uid)}">Desconectar</button>` : ''}
+          <button class="btn-acao-pequeno" type="button" data-acao="desconectar" data-uid="${esc(no.uid)}">Desconectar</button>
+          <button class="btn-acao-pequeno" type="button" data-acao="${no.ativo === false ? 'reativar' : 'desativar'}" data-uid="${esc(no.uid)}">${no.ativo === false ? 'Reativar' : 'Desativar'}</button>
+          <button class="btn-acao-pequeno btn-acao-perigoso" type="button" data-acao="excluir" data-uid="${esc(no.uid)}">Excluir</button>
         </div>` : ''}
       </div>
     </div>`;
@@ -547,7 +549,37 @@ const ACOES = {
     executar: (m, senha) => encerrarSessoesMembro(m.uid, senha),
     sucesso: (m, d) => `${esc(m.nome)} foi desconectada de ${d.aparelhos ?? 0} aparelho(s).`,
   },
+  desativar: {
+    titulo: 'Desativar conta',
+    texto: (m) => `<strong>${esc(m.nome)}</strong> não vai conseguir entrar até você reativar a conta. Os aparelhos dela são desconectados agora. Escalas e histórico ficam guardados.`,
+    botao: 'Desativar',
+    executar: (m, senha) => definirAtivoMembro(m.uid, false, senha),
+    sucesso: (m) => `A conta de ${esc(m.nome)} foi desativada.`,
+  },
+  reativar: {
+    titulo: 'Reativar conta',
+    texto: (m) => `<strong>${esc(m.nome)}</strong> volta a poder entrar com a senha que já tinha.`,
+    botao: 'Reativar',
+    executar: (m, senha) => definirAtivoMembro(m.uid, true, senha),
+    sucesso: (m) => `A conta de ${esc(m.nome)} foi reativada.`,
+  },
+  excluir: {
+    titulo: 'Excluir conta',
+    texto: (m) => `Tem certeza que deseja excluir <strong>${esc(m.nome)}</strong>? É permanente: a conta some junto com as escalas e respostas de eventos dela. Para só bloquear o acesso, use Desativar.`,
+    botao: 'Excluir definitivamente',
+    perigoso: true,
+    executar: (m, senha) => excluirMembro(m.uid, senha),
+    sucesso: (m) => `A conta de ${esc(m.nome)} foi excluída.`,
+  },
 };
+
+/** Junta os formatos de erro das chamadas ({error}, {data:{erro}}, {data:[{ok:false}]}). */
+function erroDe(r) {
+  if (r?.error) return r.error.message || 'Erro ao falar com o servidor.';
+  if (r?.data?.erro) return r.data.erro;
+  if (Array.isArray(r?.data) && r.data[0]?.ok === false) return r.data[0].mensagem || 'Não foi possível concluir.';
+  return '';
+}
 
 function abrirModalAcao(tela, tipo, membro) {
   const cfg = ACOES[tipo];
@@ -573,7 +605,7 @@ function abrirModalAcao(tela, tipo, membro) {
             <p id="maa-erro" class="campo-erro" hidden role="alert"></p>
             <div class="modal-rodape">
               <button type="button" class="btn-secundario" data-fechar>Cancelar</button>
-              <button type="submit" class="btn-primario" id="maa-ok">${cfg.botao}</button>
+              <button type="submit" class="btn-primario" id="maa-ok" ${cfg.perigoso ? 'style="background-color:var(--cor-erro)"' : ''}>${cfg.botao}</button>
             </div>
           </form>
         </div>
@@ -596,7 +628,7 @@ function abrirModalAcao(tela, tipo, membro) {
 
     btn.disabled = true; btn.textContent = 'Aguarde…';
     const r = await cfg.executar(membro, senha);
-    const msg = r.error?.message || r.data?.erro;
+    const msg = erroDe(r);
     if (msg) {
       erro.textContent = /fetch|network/i.test(msg) ? 'Sem conexão. Tente de novo.' : msg;
       erro.hidden = false;
@@ -605,7 +637,7 @@ function abrirModalAcao(tela, tipo, membro) {
     }
     mudou = true;
     modal.querySelector('#maa-corpo').innerHTML = `
-      <p class="acessos-modal-texto">${cfg.sucesso(membro, r.data ?? {})}</p>
+      <p class="acessos-modal-texto">${cfg.sucesso(membro, (Array.isArray(r.data) ? r.data[0] : r.data) ?? {})}</p>
       <div class="modal-rodape"><button type="button" class="btn-primario" data-fechar>Fechar</button></div>`;
     modal.querySelectorAll('[data-fechar]').forEach(b => b.addEventListener('click', fechar));
   });
