@@ -1,0 +1,483 @@
+/**
+ * ═══════════════════════════════════════════════════════════════════
+ *  7° TOM — tela-acessos.js
+ *  Gestão de acessos em cascata (#acessos)
+ *
+ *  Como funciona a cascata:
+ *    • O administrador (root) cadastra os líderes (Diretor/Associado)
+ *      e define a igreja (path) de cada um.
+ *    • Cada líder cadastra os Músicos e Convidados da sua igreja.
+ *    • Quem cadastrou quem fica gravado no banco (criado_por), e a
+ *      aba "Cascata" mostra essa árvore.
+ *
+ *  O que dá para acompanhar:
+ *    • Último acesso de cada pessoa, aparelhos conectados, quem ainda
+ *      não fez o primeiro acesso, contas desativadas.
+ *    • Histórico: entradas, saídas, senhas erradas, bloqueios,
+ *      cadastros, exclusões, mudanças de papel, senhas redefinidas.
+ *
+ *  Quem vê: root vê tudo; Diretor/Associado veem só a sua igreja.
+ *  O CPF aparece só para Diretor e root, sempre mascarado pelo servidor.
+ *  Os dados vêm da função api_acessos do banco (precisa de internet).
+ * ═══════════════════════════════════════════════════════════════════
+ */
+
+'use strict';
+
+import { Auth }   from './auth.js';
+import { Router } from './router.js';
+import { carregarAcessos } from './db-supabase.js';
+
+const ID_TELA = 'tela-acessos';
+
+const PAPEL_LABEL = Object.freeze({
+  root:      'Administrador',
+  diretor:   'Diretor',
+  associado: 'Associado',
+  musico:    'Músico',
+  convidado: 'Convidado',
+});
+const PAPEL_ORDEM = Object.freeze({ root: 0, diretor: 1, associado: 2, musico: 3, convidado: 4 });
+const PAPEL_COR   = Object.freeze({
+  root: 'badge-evento', diretor: 'badge-evento', associado: 'badge-ensaio', musico: 'badge-culto', convidado: '',
+});
+
+/** Grupos do filtro do histórico. */
+const GRUPOS = Object.freeze({
+  entradas:   new Set(['entrou', 'saiu', 'primeiro_acesso']),
+  alertas:    new Set(['login_falhou', 'login_bloqueado', 'login_recusado']),
+  alteracoes: new Set(['criou', 'excluiu', 'papel', 'desativou', 'reativou', 'redefiniu_senha', 'trocou_senha', 'mudou_local', 'editou']),
+});
+
+const _estado = {
+  aba: 'cascata',          // 'cascata' | 'historico'
+  filtro: 'todos',         // 'todos' | 'entradas' | 'alertas' | 'alteracoes'
+  busca: '',
+  dados: null,             // { membros, registro, servidorEm }
+  abertos: new Set(),      // uids recolhidos/expandidos na árvore
+};
+
+/* ═══════════════════════════════════════════════════════════════════
+   ■ UTILITÁRIOS
+═══════════════════════════════════════════════════════════════════ */
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => (
+  { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
+));
+
+const normalizar = (s) => (s ?? '').toLowerCase().normalize('NFD').replace(/\p{Mn}/gu, '');
+
+const iniciais = (nome = '') =>
+  nome.trim().split(/\s+/).slice(0, 2).map(p => p[0] ?? '').join('').toUpperCase();
+
+const ehRoot = () => (Auth.usuario?.funcao_id ?? Auth.usuario?.papel) === 'root';
+
+function formatarPath(path) {
+  if (!path) return '';
+  return path.split('.')
+    .map(seg => seg.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase()))
+    .join(' → ');
+}
+
+function dataCurta(iso) {
+  if (!iso) return '';
+  return new Date(iso).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' });
+}
+
+function hora(iso) {
+  return new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+}
+
+/** "agora há pouco", "há 3 h", "ontem", "há 5 dias", "12/10/2026". */
+function relativo(iso) {
+  if (!iso) return '';
+  const ms  = Date.now() - new Date(iso).getTime();
+  const min = Math.floor(ms / 60000);
+  if (min < 2)   return 'agora há pouco';
+  if (min < 60)  return `há ${min} min`;
+  const h = Math.floor(min / 60);
+  if (h < 24)    return `há ${h} h`;
+  const d = Math.floor(h / 24);
+  if (d === 1)   return 'ontem';
+  if (d < 30)    return `há ${d} dias`;
+  return dataCurta(iso);
+}
+
+function rotuloDia(iso) {
+  const d = new Date(iso);
+  const hoje  = new Date(); hoje.setHours(0, 0, 0, 0);
+  const dia   = new Date(d); dia.setHours(0, 0, 0, 0);
+  const diff  = Math.round((hoje - dia) / 86400000);
+  if (diff === 0) return 'Hoje';
+  if (diff === 1) return 'Ontem';
+  return d.toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: 'long' });
+}
+
+const DIAS_7 = 7 * 86400000;
+
+/* ═══════════════════════════════════════════════════════════════════
+   ■ DOM
+═══════════════════════════════════════════════════════════════════ */
+function garantirTelaNoDom() {
+  if (document.getElementById(ID_TELA)) return;
+  const c = document.getElementById('container-app');
+  if (!c) return;
+  const s = document.createElement('section');
+  s.id = ID_TELA;
+  s.className = 'tela';
+  s.setAttribute('data-tela', 'acessos');
+  s.setAttribute('aria-hidden', 'true');
+  c.appendChild(s);
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   ■ NAVEGAÇÃO "USUÁRIOS | ACESSOS" (compartilhada com tela-equipe.js)
+═══════════════════════════════════════════════════════════════════ */
+/**
+ * Cabeçalho com as duas abas da gestão de equipe.
+ * @param {'equipe'|'acessos'} ativa
+ * @param {string} [extra]  HTML opcional ao lado do título (ex.: contagem)
+ */
+export function htmlNavEquipe(ativa, extra = '') {
+  const aba = (rota, rotulo) => `
+    <button class="acessos-aba ${ativa === rota ? 'acessos-aba-ativa' : ''}" type="button"
+      data-ir-rota="${rota}" ${ativa === rota ? 'aria-current="page"' : ''}>${rotulo}</button>`;
+  return `
+    <div class="acessos-cabecalho">
+      <h1 class="dash-secao-titulo">Equipe ${extra}</h1>
+      <nav class="acessos-abas" aria-label="Gestão da equipe">
+        ${aba('equipe', 'Usuários')}${aba('acessos', 'Acessos')}
+      </nav>
+    </div>`;
+}
+
+export function vincularNavEquipe(raiz) {
+  raiz.querySelectorAll('[data-ir-rota]').forEach(btn => btn.addEventListener('click', () => {
+    if (!btn.hasAttribute('aria-current')) Router.navegar(btn.dataset.irRota);
+  }));
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   ■ RESUMO
+═══════════════════════════════════════════════════════════════════ */
+function htmlResumo(membros) {
+  const agora = Date.now();
+  const ativos      = membros.filter(m => m.ativo !== false);
+  const recentes    = ativos.filter(m => m.ultimoAcesso && agora - new Date(m.ultimoAcesso) < DIAS_7);
+  const pendentes   = ativos.filter(m => m.senhaProvisoria);
+  const semAcesso   = ativos.filter(m => !m.ultimoAcesso && !m.senhaProvisoria);
+  const inativos    = membros.length - ativos.length;
+
+  const card = (valor, rotulo, mod = '') => `
+    <div class="acessos-resumo-card ${mod}">
+      <span class="acessos-resumo-valor">${valor}</span>
+      <span class="acessos-resumo-rotulo">${rotulo}</span>
+    </div>`;
+
+  return `
+    <div class="acessos-resumo" role="list">
+      ${card(ativos.length, 'Contas ativas')}
+      ${card(recentes.length, 'Entraram nos últimos 7 dias', 'acessos-resumo-ok')}
+      ${card(pendentes.length, 'Aguardando 1º acesso', pendentes.length ? 'acessos-resumo-aviso' : '')}
+      ${card(semAcesso.length, 'Sem entrada registrada')}
+      ${card(inativos, 'Desativadas', inativos ? 'acessos-resumo-off' : '')}
+    </div>`;
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   ■ CASCATA (árvore de quem cadastrou quem)
+═══════════════════════════════════════════════════════════════════ */
+function montarArvore(membros) {
+  const porUid = new Map(membros.map(m => [m.uid, { ...m, filhos: [] }]));
+  const raizes = [];
+  for (const no of porUid.values()) {
+    const pai = no.criadoPor && no.criadoPor !== no.uid ? porUid.get(no.criadoPor) : null;
+    (pai ? pai.filhos : raizes).push(no);
+  }
+  const ordenar = (lista) => {
+    lista.sort((a, b) =>
+      (PAPEL_ORDEM[a.papel] ?? 9) - (PAPEL_ORDEM[b.papel] ?? 9) || a.nome.localeCompare(b.nome, 'pt-BR'));
+    lista.forEach(n => ordenar(n.filhos));
+    return lista;
+  };
+  return ordenar(raizes);
+}
+
+const contarDescendentes = (no) => no.filhos.reduce((t, f) => t + 1 + contarDescendentes(f), 0);
+
+function correspondeBusca(no, termo) {
+  if (!termo) return true;
+  if (normalizar(no.nome).includes(termo)) return true;
+  return no.filhos.some(f => correspondeBusca(f, termo));
+}
+
+function htmlNo(no, termo) {
+  if (!correspondeBusca(no, termo)) return '';
+  const total   = contarDescendentes(no);
+  const aberto  = termo || !_estado.abertos.has(`fechado:${no.uid}`);
+  const euMesmo = no.uid === Auth.usuario?.uid;
+
+  const status = [];
+  if (no.ativo === false)       status.push('<span class="badge acessos-badge-off">Desativada</span>');
+  else if (no.senhaProvisoria)  status.push('<span class="badge acessos-badge-aviso">Aguardando 1º acesso</span>');
+  if (no.sessoes > 0 && no.ativo !== false) {
+    status.push(`<span class="badge acessos-badge-ok">${no.sessoes} ${no.sessoes === 1 ? 'aparelho conectado' : 'aparelhos conectados'}</span>`);
+  }
+
+  const ultimo = no.ultimoAcesso
+    ? `Último acesso ${relativo(no.ultimoAcesso)}`
+    : 'Nenhuma entrada registrada';
+
+  const meta = [
+    ultimo,
+    no.criadoEm ? `cadastro em ${dataCurta(no.criadoEm)}` : '',
+    no.cpfMascarado ? `CPF ${esc(no.cpfMascarado)}` : '',
+  ].filter(Boolean).join(' · ');
+
+  const local = no.path ? `<span class="acessos-no-local">${esc(formatarPath(no.path))}</span>` : '';
+
+  const linha = `
+    <div class="acessos-no-linha ${no.ativo === false ? 'acessos-no-inativo' : ''}">
+      ${total ? `
+        <button class="acessos-no-toggle" type="button" data-alternar="${esc(no.uid)}"
+          aria-expanded="${aberto}" aria-label="${aberto ? 'Recolher' : 'Expandir'} pessoas cadastradas por ${esc(no.nome)}">
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><polyline points="9 6 15 12 9 18"/></svg>
+        </button>` : '<span class="acessos-no-toggle-vazio" aria-hidden="true"></span>'}
+      <span class="membro-avatar" aria-hidden="true">${esc(iniciais(no.nome))}</span>
+      <div class="acessos-no-info">
+        <span class="acessos-no-nome">${esc(no.nome)}${euMesmo ? ' <span class="acessos-voce">(você)</span>' : ''}</span>
+        <span class="acessos-no-meta">${meta}</span>
+        ${local}
+        <div class="membro-card-badges">
+          <span class="badge ${PAPEL_COR[no.papel] ?? ''}">${PAPEL_LABEL[no.papel] ?? esc(no.papel)}</span>
+          ${status.join('')}
+          ${total ? `<span class="badge">${total} ${total === 1 ? 'cadastrado' : 'cadastrados'}</span>` : ''}
+        </div>
+      </div>
+    </div>`;
+
+  const filhos = total && aberto
+    ? `<ul class="acessos-arvore-filhos" role="group">${no.filhos.map(f => htmlNo(f, termo)).join('')}</ul>`
+    : '';
+
+  return `<li class="acessos-no" role="treeitem" aria-expanded="${total ? aberto : 'false'}">${linha}${filhos}</li>`;
+}
+
+function htmlCascata(membros) {
+  const termo = normalizar(_estado.busca);
+  const raizes = montarArvore(membros);
+  const corpo = raizes.map(n => htmlNo(n, termo)).join('');
+  if (!corpo) return '<p class="escala-vazio">Ninguém encontrado.</p>';
+
+  const semOrigem = raizes.some(r => !r.criadoPor && r.papel !== 'root');
+  return `
+    <ul class="acessos-arvore" role="tree" aria-label="Quem cadastrou quem">${corpo}</ul>
+    ${semOrigem ? `<p class="campo-dica acessos-dica">Pessoas no primeiro nível sem um líder acima foram cadastradas antes de o sistema começar a registrar quem cadastra quem.</p>` : ''}`;
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   ■ HISTÓRICO
+═══════════════════════════════════════════════════════════════════ */
+const papelTexto = (p) => PAPEL_LABEL[p] ?? p;
+
+function descreverEvento(r) {
+  const ator = `<strong>${esc(r.atorNome ?? (r.atorUid ? 'Conta removida' : 'Sistema'))}</strong>`;
+  const alvo = `<strong>${esc(r.alvoNome || 'Conta removida')}</strong>`;
+  const detalhePapel = () => {
+    const [de, para] = String(r.detalhe ?? '').split(' → ');
+    return para ? `${papelTexto(de)} → ${papelTexto(para)}` : '';
+  };
+  switch (r.acao) {
+    case 'entrou':          return { tipo: 'ok',     texto: `${alvo} entrou no app` };
+    case 'saiu':            return { tipo: 'neutro', texto: `${alvo} saiu do app` };
+    case 'primeiro_acesso': return { tipo: 'ok',     texto: `${alvo} concluiu o primeiro acesso e criou a própria senha` };
+    case 'trocou_senha':    return { tipo: 'neutro', texto: `${alvo} trocou a própria senha` };
+    case 'login_falhou':    return { tipo: 'alerta', texto: `Senha errada ao tentar entrar na conta de ${alvo}` };
+    case 'login_bloqueado': return { tipo: 'alerta', texto: `Conta de ${alvo} bloqueada por 15 minutos (muitas tentativas)` };
+    case 'login_recusado':  return { tipo: 'alerta', texto: `${alvo} tentou entrar, mas a conta está desativada` };
+    case 'criou': {
+      const papel = String(r.detalhe ?? '').replace('Papel: ', '');
+      return { tipo: 'acao', texto: `${ator} cadastrou ${alvo} como ${esc(papelTexto(papel))}` };
+    }
+    case 'excluiu':         return { tipo: 'alerta', texto: `${ator} excluiu a conta de ${alvo}` };
+    case 'papel':           return { tipo: 'acao',   texto: `${ator} mudou o papel de ${alvo}`, extra: detalhePapel() };
+    case 'desativou':       return { tipo: 'alerta', texto: `${ator} desativou a conta de ${alvo}` };
+    case 'reativou':        return { tipo: 'acao',   texto: `${ator} reativou a conta de ${alvo}` };
+    case 'redefiniu_senha': return { tipo: 'acao',   texto: `${ator} gerou uma nova senha provisória para ${alvo}` };
+    case 'mudou_local':     return { tipo: 'acao',   texto: `${ator} mudou a igreja de ${alvo}`,
+                                     extra: ehRoot() ? String(r.detalhe ?? '').split(' → ').map(formatarPath).join('  ⟶  ') : '' };
+    case 'editou':          return { tipo: 'acao',   texto: `${ator} editou os dados de ${alvo}`, extra: r.detalhe ?? '' };
+    default:                return { tipo: 'neutro', texto: `${esc(r.acao)} — ${alvo}` };
+  }
+}
+
+function filtrarRegistro(registro) {
+  const termo = normalizar(_estado.busca);
+  const grupo = GRUPOS[_estado.filtro];
+  return registro.filter(r =>
+    (!grupo || grupo.has(r.acao)) &&
+    (!termo || normalizar(r.alvoNome).includes(termo) || normalizar(r.atorNome).includes(termo)));
+}
+
+function htmlHistorico(registro) {
+  const filtros = [
+    ['todos', 'Tudo'], ['entradas', 'Entradas'], ['alertas', 'Alertas'], ['alteracoes', 'Alterações'],
+  ].map(([v, l]) => `
+    <button class="filtro-btn ${_estado.filtro === v ? 'filtro-btn-ativo' : ''}" type="button"
+      data-filtro="${v}" aria-pressed="${_estado.filtro === v}">${l}</button>`).join('');
+
+  const itens = filtrarRegistro(registro);
+  let corpo = '';
+  if (!registro.length) {
+    corpo = '<p class="escala-vazio">Nenhum acesso registrado ainda. As próximas entradas e alterações vão aparecer aqui.</p>';
+  } else if (!itens.length) {
+    corpo = '<p class="escala-vazio">Nada encontrado com esse filtro.</p>';
+  } else {
+    let diaAtual = '';
+    const partes = [];
+    for (const r of itens) {
+      const dia = rotuloDia(r.em);
+      if (dia !== diaAtual) {
+        if (diaAtual) partes.push('</ul>');
+        partes.push(`<h3 class="acessos-dia">${esc(dia)}</h3><ul class="acessos-registro" role="list">`);
+        diaAtual = dia;
+      }
+      const d = descreverEvento(r);
+      partes.push(`
+        <li class="acessos-evento acessos-evento-${d.tipo}">
+          <span class="acessos-evento-ponto" aria-hidden="true"></span>
+          <div class="acessos-evento-corpo">
+            <span class="acessos-evento-texto">${d.texto}</span>
+            ${d.extra ? `<span class="acessos-evento-extra">${esc(d.extra)}</span>` : ''}
+          </div>
+          <time class="acessos-evento-hora" datetime="${esc(r.em)}">${hora(r.em)}</time>
+        </li>`);
+    }
+    partes.push('</ul>');
+    corpo = partes.join('');
+  }
+
+  return `
+    <div class="filtro-grupo acessos-filtros" role="group" aria-label="Filtrar histórico">${filtros}</div>
+    ${corpo}
+    ${registro.length >= 300 ? '<p class="campo-dica acessos-dica">Mostrando os 300 registros mais recentes.</p>' : ''}`;
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   ■ RENDERIZAÇÃO
+═══════════════════════════════════════════════════════════════════ */
+function htmlConteudo() {
+  const { membros, registro } = _estado.dados;
+  return _estado.aba === 'cascata' ? htmlCascata(membros) : htmlHistorico(registro);
+}
+
+function atualizarConteudo() {
+  const el = document.getElementById('acessos-conteudo');
+  if (el) el.innerHTML = htmlConteudo();
+}
+
+async function renderizar() {
+  const tela = document.getElementById(ID_TELA);
+  if (!tela) return;
+
+  if (!Auth.podeGerenciar()) {
+    Router.navegar('dashboard', {}, true);
+    return;
+  }
+
+  tela.innerHTML = `<div class="inner-page">
+    <div class="dash-skeleton" style="height:52px"></div>
+    <div class="dash-skeleton" style="height:120px"></div>
+    <div class="dash-skeleton" style="height:320px"></div>
+  </div>`;
+
+  const r = await carregarAcessos(300);
+
+  if (r.error) {
+    const msg = /api_acessos|function|404|PGRST202/i.test(r.error.message ?? '') ? 'O banco de dados ainda não tem o registro de acessos ativado.'
+      : !navigator.onLine ? 'Sem internet. O painel de acessos precisa de conexão para mostrar dados atualizados.'
+      : 'Não foi possível carregar os acessos agora. Tente de novo em instantes.';
+    tela.innerHTML = `<div class="inner-page">
+      ${htmlNavEquipe('acessos')}
+      <p class="dash-erro">${esc(msg)}</p>
+      <button class="btn-secundario" type="button" id="btn-acessos-tentar">Tentar de novo</button>
+    </div>`;
+    tela.querySelector('#btn-acessos-tentar')?.addEventListener('click', renderizar);
+    vincularNavEquipe(tela);
+    return;
+  }
+
+  _estado.dados = {
+    membros:  r.data?.membros ?? [],
+    registro: r.data?.registro ?? [],
+  };
+
+  const regraCascata = ehRoot()
+    ? 'Você cadastra os líderes (Diretor e Associado) e escolhe a igreja de cada um. Cada líder cadastra os Músicos e Convidados da própria igreja.'
+    : 'Você cadastra e gerencia os Músicos e Convidados da sua igreja. Novos líderes são cadastrados pelo administrador.';
+
+  tela.innerHTML = `
+    <div class="inner-page acessos-inner">
+      ${htmlNavEquipe('acessos')}
+      <p class="campo-dica acessos-regra">${regraCascata}</p>
+
+      ${htmlResumo(_estado.dados.membros)}
+
+      <div class="filtro-grupo acessos-visoes" role="tablist" aria-label="Visões de acesso">
+        <button class="filtro-btn ${_estado.aba === 'cascata' ? 'filtro-btn-ativo' : ''}" role="tab"
+          type="button" data-aba="cascata" aria-selected="${_estado.aba === 'cascata'}">Cascata</button>
+        <button class="filtro-btn ${_estado.aba === 'historico' ? 'filtro-btn-ativo' : ''}" role="tab"
+          type="button" data-aba="historico" aria-selected="${_estado.aba === 'historico'}">Histórico</button>
+      </div>
+
+      <div class="campo-input-wrapper acessos-busca">
+        <input id="input-busca-acessos" class="campo-input" type="search"
+          placeholder="Buscar por nome…" value="${esc(_estado.busca)}"
+          aria-label="Buscar por nome" autocomplete="off" />
+      </div>
+
+      <div id="acessos-conteudo" role="tabpanel">${htmlConteudo()}</div>
+    </div>`;
+
+  vincularEventos(tela);
+}
+
+function vincularEventos(tela) {
+  vincularNavEquipe(tela);
+
+  tela.querySelectorAll('[data-aba]').forEach(btn => btn.addEventListener('click', () => {
+    _estado.aba = btn.dataset.aba;
+    tela.querySelectorAll('[data-aba]').forEach(b => {
+      const ativa = b === btn;
+      b.classList.toggle('filtro-btn-ativo', ativa);
+      b.setAttribute('aria-selected', String(ativa));
+    });
+    atualizarConteudo();
+  }));
+
+  let timer;
+  tela.querySelector('#input-busca-acessos')?.addEventListener('input', ev => {
+    clearTimeout(timer);
+    timer = setTimeout(() => { _estado.busca = ev.target.value; atualizarConteudo(); }, 220);
+  });
+
+  // Delegação: filtros do histórico e expandir/recolher a árvore.
+  tela.querySelector('#acessos-conteudo')?.addEventListener('click', ev => {
+    const filtro = ev.target.closest('[data-filtro]');
+    if (filtro) { _estado.filtro = filtro.dataset.filtro; atualizarConteudo(); return; }
+    const alternar = ev.target.closest('[data-alternar]');
+    if (alternar) {
+      const chave = `fechado:${alternar.dataset.alternar}`;
+      if (_estado.abertos.has(chave)) _estado.abertos.delete(chave); else _estado.abertos.add(chave);
+      atualizarConteudo();
+    }
+  });
+}
+
+function init() {
+  garantirTelaNoDom();
+  document.addEventListener('7tom:rota-entrada', ev => {
+    if (ev.detail.rota === 'acessos') renderizar();
+  });
+}
+
+export const TelaAcessos = { init, renderizar };

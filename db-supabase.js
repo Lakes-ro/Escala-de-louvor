@@ -303,3 +303,12 @@ export async function encerrarSessaoRemota() {
 }
 
 export const temSessaoRemota = () => !!_token;
+
+/**
+ * Painel de acessos (Diretor/Associado/root): membros com último acesso e
+ * quem cadastrou quem, mais o histórico de acessos. Precisa de internet.
+ * @param {number} limite  quantos registros do histórico trazer (máx. 1000)
+ */
+export function carregarAcessos(limite = 300) {
+  return _api('api_acessos', { token_input: _token, limite_input: limite });
+}

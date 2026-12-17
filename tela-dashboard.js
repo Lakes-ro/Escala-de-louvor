@@ -301,7 +301,7 @@ function htmlAtalhos(podeGerenciar) {
       rota:  'equipe',
       icone: ICONES.equipe,
       label: 'Equipe',
-      desc:  'Gestão de membros',
+      desc:  'Usuários e acessos',
     });
   }
 

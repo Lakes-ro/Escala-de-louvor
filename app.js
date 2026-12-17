@@ -19,6 +19,7 @@ import { TelaEscala }    from './tela-escala.js';
 import { TelaCifra }     from './tela-cifra.js';
 import { TelaMusicas }   from './tela-musicas.js';
 import { TelaEquipe }    from './tela-equipe.js';
+import { TelaAcessos }   from './tela-acessos.js';
 import { TelaEventos }   from './tela-eventos.js';
 import { TelaPerfil }    from './tela-perfil.js';
 
@@ -415,6 +416,7 @@ async function inicializar() {
   TelaCifra.init();
   TelaMusicas.init();
   TelaEquipe.init();
+  TelaAcessos.init();
   TelaEventos.init();
   TelaPerfil.init();
 

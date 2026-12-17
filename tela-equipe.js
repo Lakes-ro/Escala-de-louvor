@@ -40,6 +40,7 @@
 import { Auth }   from './auth.js';
 import { Router } from './router.js';
 import { DB }     from './db.js';
+import { htmlNavEquipe, vincularNavEquipe } from './tela-acessos.js';
 
 const ID_TELA = 'tela-equipe';
 
@@ -115,6 +116,20 @@ function formatarPath(path) {
     .join(' → ');
 }
 
+/**
+ * Cascata de acessos: o administrador (root) gerencia todo mundo; os
+ * líderes (Diretor/Associado) só gerenciam Músicos e Convidados — e a
+ * si mesmos. O banco aplica a mesma regra; aqui só escondemos o que não
+ * pode ser feito.
+ */
+const PAPEIS_BASE = new Set(['musico', 'convidado']);
+
+function _podeGerenciarMembro(m) {
+  if (_ehRootLogado()) return true;
+  if (Auth.usuario?.cpf === m.cpf) return true;
+  return PAPEIS_BASE.has(m.papel ?? m.funcao_id);
+}
+
 function aplicarFiltros() {
   const t = normalizar(_estado.termoBusca);
   _estado.filtrados = t
@@ -132,6 +147,7 @@ function htmlCardMembro(m) {
   const label  = PAPEIS.find(p => p.valor === m.papel)?.label ?? m.papel;
   const ehRootLogado = _ehRootLogado();
   const ehEuMesmo = Auth.usuario?.cpf === m.cpf;
+  const podeGerenciar = _podeGerenciarMembro(m);
 
   const badgeLocalizacao = ehRootLogado
     ? (m.path
@@ -163,11 +179,12 @@ function htmlCardMembro(m) {
             ${IC.localizacao} Local
           </button>
         ` : ''}
+        ${podeGerenciar ? `
         <button class="btn-icone btn-editar-membro" type="button"
           data-cpf="${m.cpf}" aria-label="Editar ${m.nome}">
           ${IC.editar}
-        </button>
-        ${!ehEuMesmo ? `
+        </button>` : `<span class="campo-dica" title="Líderes são geridos pelo administrador">Gerido pelo administrador</span>`}
+        ${podeGerenciar && !ehEuMesmo ? `
           <button class="btn-icone btn-icone-perigoso btn-excluir-membro" type="button"
             data-cpf="${m.cpf}" aria-label="Excluir ${m.nome}">
             ${IC.lixo}
@@ -188,7 +205,14 @@ function htmlFormMembro(membro = null) {
     : /^\d{11}$/.test(v.cpf) ? v.cpf.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4')
     : (v.cpfMascarado || '***.***.***-**');
   const instrCheck = i => (v.instrumentos ?? []).includes(i) ? 'checked' : '';
-  const opcoesPapel = PAPEIS.map(p =>
+  const ehEuMesmo = edit && Auth.usuario?.cpf === v.cpf;
+  // Cascata: root escolhe qualquer papel; líderes só Músico/Convidado.
+  // Ninguém muda o próprio papel (o banco também recusa).
+  const papeisPermitidos = ehEuMesmo
+    ? PAPEIS.filter(p => p.valor === v.papel).concat(
+        PAPEIS.some(p => p.valor === v.papel) ? [] : [{ valor: v.papel, label: 'Administrador' }])
+    : ehRootLogado ? PAPEIS : PAPEIS.filter(p => PAPEIS_BASE.has(p.valor));
+  const opcoesPapel = papeisPermitidos.map(p =>
     `<option value="${p.valor}"${p.valor === (v.papel ?? 'musico') ? ' selected' : ''}>${p.label}</option>`
   ).join('');
 
@@ -224,7 +248,9 @@ function htmlFormMembro(membro = null) {
             <select id="fm-papel" name="papel" class="cifra-tom-select">
               ${opcoesPapel}
             </select>
-            <span class="campo-dica">Diretor e Associado têm os mesmos privilégios no app.</span>
+            <span class="campo-dica">${ehRootLogado
+              ? 'Diretor e Associado são líderes: têm os mesmos privilégios e cadastram os Músicos e Convidados da igreja deles.'
+              : 'Você cadastra Músicos e Convidados. Novos líderes são cadastrados pelo administrador.'}</span>
           </div>
           ${ehRootLogado ? `
             <div class="campo-grupo">
@@ -516,9 +542,7 @@ async function renderizar() {
 
     tela.innerHTML = `
       <div class="inner-page equipe-inner">
-        <h1 class="dash-secao-titulo">Equipe
-          <span class="escala-secao-contagem">${_estado.membros.length}</span>
-        </h1>
+        ${htmlNavEquipe('equipe', `<span class="escala-secao-contagem">${_estado.membros.length}</span>`)}
         <div class="musicas-barra">
           <div class="campo-input-wrapper musicas-busca-wrapper">
             <span class="campo-icone campo-icone-esquerda">${IC.busca}</span>
@@ -550,6 +574,7 @@ async function renderizar() {
 }
 
 function _vincularEventos(tela) {
+  vincularNavEquipe(tela);
   let timer;
   tela.querySelector('#input-busca-membro')?.addEventListener('input', ev => {
     clearTimeout(timer);

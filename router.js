@@ -20,6 +20,7 @@
  *    #cifra           → leitura de cifra individual
  *    #eventos         → ensaios extras e eventos especiais
  *    #equipe          → gestão da equipe (lider/diretor/associado/root)
+ *    #acessos         → acessos em cascata e histórico (diretor/associado/root)
  *    #perfil          → perfil do usuário logado
  * ═══════════════════════════════════════════════════════════════════
  */
@@ -85,6 +86,13 @@ const ROTAS = new Map([
   ['equipe', {
     tela:    'tela-equipe',
     titulo:  '7° Tom — Equipe',
+    papeis:  ['lider', 'diretor', 'associado', 'root'],
+    publica: false,
+  }],
+
+  ['acessos', {
+    tela:    'tela-acessos',
+    titulo:  '7° Tom — Acessos',
     papeis:  ['lider', 'diretor', 'associado', 'root'],
     publica: false,
   }],

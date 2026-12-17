@@ -728,3 +728,253 @@
 body:has(.nav-inferior:not([hidden])) .tela.tela-ativa {
   padding-bottom: calc(56px + env(safe-area-inset-bottom, 0));
 }
+
+/* ───────────────────────────────────────────────────────────────────
+   GESTÃO DE ACESSOS (tela-acessos.js) + abas Usuários | Acessos
+─────────────────────────────────────────────────────────────────── */
+.acessos-cabecalho {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-3);
+  margin-bottom: var(--esp-4);
+}
+
+.acessos-cabecalho .dash-secao-titulo { margin-bottom: 0; }
+
+.acessos-abas {
+  display: flex;
+  gap: var(--esp-1);
+  border-bottom: 1px solid var(--cor-borda);
+}
+
+.acessos-aba {
+  min-height: 40px;
+  padding: var(--esp-2) var(--esp-4);
+  background: none;
+  border: none;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  color: var(--cor-texto-secundario);
+  font-size: var(--texto-sm);
+  font-weight: 600;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.acessos-aba:hover { color: var(--cor-texto-principal); }
+
+.acessos-aba-ativa {
+  color: var(--cor-marca-secundaria);
+  border-bottom-color: var(--cor-marca-secundaria);
+}
+
+.acessos-regra { margin-bottom: var(--esp-4); }
+
+.acessos-resumo {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: var(--esp-3);
+  margin-bottom: var(--esp-5);
+}
+
+.acessos-resumo-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-1);
+  padding: var(--esp-3) var(--esp-4);
+  background-color: var(--cor-superfice);
+  border: 1px solid var(--cor-borda-sutil);
+  border-radius: var(--raio-lg);
+  box-shadow: var(--sombra-sutil);
+}
+
+.acessos-resumo-valor {
+  font-family: var(--fonte-display);
+  font-size: var(--texto-2xl);
+  font-weight: 700;
+  color: var(--cor-texto-principal);
+  line-height: 1;
+}
+
+.acessos-resumo-rotulo {
+  font-size: var(--texto-xs);
+  color: var(--cor-texto-secundario);
+}
+
+.acessos-resumo-ok    .acessos-resumo-valor { color: var(--cor-sucesso); }
+.acessos-resumo-aviso .acessos-resumo-valor { color: var(--cor-aviso); }
+.acessos-resumo-off   .acessos-resumo-valor { color: var(--cor-erro); }
+
+.acessos-visoes { margin-bottom: var(--esp-3); }
+.acessos-busca  { margin-bottom: var(--esp-4); }
+.acessos-dica   { text-align: center; margin-top: var(--esp-4); }
+
+/* Árvore da cascata */
+.acessos-arvore,
+.acessos-arvore-filhos {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.acessos-arvore {
+  background-color: var(--cor-superfice);
+  border: 1px solid var(--cor-borda-sutil);
+  border-radius: var(--raio-lg);
+  box-shadow: var(--sombra-sutil);
+  overflow: hidden;
+}
+
+.acessos-arvore-filhos {
+  margin-left: calc(var(--esp-4) + 14px);
+  border-left: 2px solid var(--cor-borda-sutil);
+}
+
+.acessos-no-linha {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--esp-3);
+  padding: var(--esp-3) var(--esp-4);
+  border-bottom: 1px solid var(--cor-borda-sutil);
+}
+
+.acessos-no-inativo { opacity: 0.55; }
+
+.acessos-no-toggle,
+.acessos-no-toggle-vazio {
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  margin-top: 6px;
+}
+
+.acessos-no-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: none;
+  border: 1px solid var(--cor-borda);
+  border-radius: var(--raio-full);
+  color: var(--cor-texto-secundario);
+  cursor: pointer;
+}
+
+.acessos-no-toggle svg {
+  width: 14px;
+  height: 14px;
+  stroke: currentColor;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform var(--transicao-rapida);
+}
+
+.acessos-no-toggle[aria-expanded="true"] svg { transform: rotate(90deg); }
+
+.acessos-no-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.acessos-no-nome {
+  font-weight: 600;
+  color: var(--cor-texto-principal);
+}
+
+.acessos-voce {
+  font-weight: 400;
+  color: var(--cor-texto-terciario);
+}
+
+.acessos-no-meta,
+.acessos-no-local {
+  font-size: var(--texto-xs);
+  color: var(--cor-texto-secundario);
+}
+
+.acessos-no-local { color: var(--cor-info); }
+
+.acessos-badge-ok    { background-color: var(--cor-sucesso-bg); color: var(--cor-sucesso); }
+.acessos-badge-aviso { background-color: var(--cor-aviso-bg);   color: var(--cor-aviso); }
+.acessos-badge-off   { background-color: var(--cor-erro-bg);    color: var(--cor-erro); }
+
+/* Histórico */
+.acessos-filtros { margin-bottom: var(--esp-4); }
+
+.acessos-dia {
+  margin: var(--esp-5) 0 var(--esp-2);
+  font-size: var(--texto-xs);
+  font-weight: 700;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  color: var(--cor-texto-terciario);
+}
+
+.acessos-registro {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  background-color: var(--cor-superfice);
+  border: 1px solid var(--cor-borda-sutil);
+  border-radius: var(--raio-lg);
+  overflow: hidden;
+}
+
+.acessos-evento {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--esp-3);
+  padding: var(--esp-3) var(--esp-4);
+  border-bottom: 1px solid var(--cor-borda-sutil);
+  font-size: var(--texto-sm);
+}
+
+.acessos-evento:last-child { border-bottom: none; }
+
+.acessos-evento-ponto {
+  flex-shrink: 0;
+  width: 10px;
+  height: 10px;
+  margin-top: 5px;
+  border-radius: var(--raio-full);
+  background-color: var(--cor-texto-terciario);
+}
+
+.acessos-evento-ok     .acessos-evento-ponto { background-color: var(--cor-sucesso); }
+.acessos-evento-alerta .acessos-evento-ponto { background-color: var(--cor-erro); }
+.acessos-evento-acao   .acessos-evento-ponto { background-color: var(--cor-marca-secundaria); }
+
+.acessos-evento-corpo {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  color: var(--cor-texto-principal);
+}
+
+.acessos-evento-extra {
+  font-size: var(--texto-xs);
+  color: var(--cor-texto-secundario);
+}
+
+.acessos-evento-hora {
+  flex-shrink: 0;
+  font-size: var(--texto-xs);
+  color: var(--cor-texto-terciario);
+  font-variant-numeric: tabular-nums;
+}
+
+@media print {
+  .acessos-abas,
+  .acessos-visoes,
+  .acessos-busca,
+  .acessos-filtros,
+  .acessos-no-toggle { display: none !important; }
+  .acessos-arvore,
+  .acessos-registro,
+  .acessos-resumo-card { box-shadow: none; }
+}
