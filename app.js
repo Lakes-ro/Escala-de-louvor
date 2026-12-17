@@ -218,10 +218,61 @@ const ModuloAcesso = (() => {
     setCarregando(false);
 
     if (resultado.ok) {
+      // Primeiro acesso: o servidor só libera os dados depois da senha definitiva.
+      if (resultado.usuario?.senhaProvisoria) await pedirSenhaDefinitiva(senha);
       Router.navegar('dashboard', {}, true);
     } else {
       mostrarErro(resultado.erro ?? 'Não foi possível acessar o sistema.');
     }
+  }
+
+  /** Modal de primeiro acesso: troca a senha provisória pela definitiva. */
+  function pedirSenhaDefinitiva(senhaProvisoria) {
+    return new Promise((resolve) => {
+      const el = document.createElement('div');
+      el.innerHTML = `
+        <div class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="ob-titulo">
+          <div class="modal-caixa">
+            <div class="modal-cabecalho"><h2 id="ob-titulo">Crie sua senha</h2></div>
+            <form id="form-onboarding" novalidate>
+              <p class="campo-dica">Seja bem-vindo à equipe! Antes de começar, troque a senha provisória por uma só sua.</p>
+              <div class="campo-grupo">
+                <label class="campo-label" for="ob-senha">Nova senha</label>
+                <input id="ob-senha" class="campo-input" type="password" autocomplete="new-password" minlength="6" required />
+              </div>
+              <div class="campo-grupo">
+                <label class="campo-label" for="ob-senha2">Repita a nova senha</label>
+                <input id="ob-senha2" class="campo-input" type="password" autocomplete="new-password" minlength="6" required />
+              </div>
+              <p id="ob-erro" class="campo-erro" hidden role="alert"></p>
+              <div class="modal-rodape">
+                <button type="submit" class="btn-primario" id="ob-salvar">Salvar senha</button>
+              </div>
+            </form>
+          </div>
+        </div>`;
+      document.body.appendChild(el);
+      const erro = el.querySelector('#ob-erro');
+      const btn  = el.querySelector('#ob-salvar');
+      el.querySelector('#ob-senha')?.focus();
+      el.querySelector('#form-onboarding').addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        const nova  = el.querySelector('#ob-senha').value;
+        const nova2 = el.querySelector('#ob-senha2').value;
+        erro.hidden = true;
+        if (nova.length < 6)  { erro.textContent = 'A senha precisa ter pelo menos 6 caracteres.'; erro.hidden = false; return; }
+        if (nova !== nova2)   { erro.textContent = 'As duas senhas não são iguais.'; erro.hidden = false; return; }
+        btn.disabled = true; btn.textContent = 'Salvando…';
+        const r = await Auth.concluirOnboarding(senhaProvisoria, nova, '');
+        if (!r.ok) {
+          erro.textContent = r.erro; erro.hidden = false;
+          btn.disabled = false; btn.textContent = 'Salvar senha';
+          return;
+        }
+        el.remove();
+        resolve();
+      });
+    });
   }
 
   function init() {

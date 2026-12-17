@@ -38,7 +38,7 @@
 
 'use strict';
 
-import { supabase } from './db-supabase.js';
+import { supabase, encerrarSessaoRemota, temSessaoRemota } from './db-supabase.js';
 import { Router }   from './router.js';
 
 const CHAVE_SESSAO     = '7tom:sessao';
@@ -59,6 +59,7 @@ function lerSessao() {
 
 function salvarSessao(usuario) {
   const sessao = {
+    uid:                   usuario.uid ?? null,
     cpf:                   usuario.cpf,
     nome:                  usuario.nome,
     email:                 usuario.email,
@@ -79,6 +80,12 @@ function limparSessao() {
 }
 
 /* ─── Eventos ────────────────────────────────────────────────────── */
+
+/** Usa a mensagem do servidor quando ela é uma frase para a pessoa (ex.: "CPF inválido."). */
+function _mensagemServidor(error, padrao) {
+  const msg = error?.message ?? '';
+  return /^[A-ZÀ-Ú][^_]*[.!]$/.test(msg) && !/SESSAO|permission|function/i.test(msg) ? msg : padrao;
+}
 
 function emitir(tipo, detalhe = {}) {
   document.dispatchEvent(new CustomEvent(tipo, { detail: detalhe, bubbles: false }));
@@ -103,6 +110,8 @@ async function entrar(cpf, senha) {
 
   if (error) {
     console.error('[Auth] Erro Supabase:', error.message);
+    // Mensagens próprias do servidor (ex.: muitas tentativas) vão direto para a pessoa.
+    if (error.amigavel) return { ok: false, erro: error.message };
     return { ok: false, erro: 'Não foi possível entrar. Tente novamente em instantes.' };
   }
 
@@ -140,10 +149,9 @@ async function entrar(cpf, senha) {
 async function concluirOnboarding(senhaAtual, senhaNova, instrumento) {
   if (!_sessaoAtual?.cpf) return { ok: false, erro: 'Sessão inválida. Faça login novamente.' };
   if (!senhaAtual?.trim()) return { ok: false, erro: 'Digite a senha provisória.' };
-  if (!senhaNova?.trim() || senhaNova.trim().length < 4) {
-    return { ok: false, erro: 'A nova senha precisa ter pelo menos 4 caracteres.' };
+  if (!senhaNova?.trim() || senhaNova.trim().length < 6) {
+    return { ok: false, erro: 'A nova senha precisa ter pelo menos 6 caracteres.' };
   }
-  if (!instrumento?.trim()) return { ok: false, erro: 'Selecione seu instrumento/função.' };
 
   let data, error;
   try {
@@ -160,7 +168,7 @@ async function concluirOnboarding(senhaAtual, senhaNova, instrumento) {
 
   if (error) {
     console.error('[Auth] Erro Supabase no onboarding:', error.message);
-    return { ok: false, erro: 'Não foi possível concluir. Tente novamente em instantes.' };
+    return { ok: false, erro: _mensagemServidor(error, 'Não foi possível concluir. Tente novamente em instantes.') };
   }
 
   const resultado = data?.[0];
@@ -171,7 +179,7 @@ async function concluirOnboarding(senhaAtual, senhaNova, instrumento) {
   // Só agora, com confirmação do banco, libera a sessão local
   _sessaoAtual = {
     ..._sessaoAtual,
-    instrumento_principal: instrumento,
+    instrumento_principal: instrumento || _sessaoAtual.instrumento_principal,
     senhaProvisoria:       false,
   };
   sessionStorage.setItem(CHAVE_SESSAO, JSON.stringify(_sessaoAtual));
@@ -216,7 +224,7 @@ async function editarUsuario(cpfAlvo, campos, senhaAdminConfirmacao) {
 
   if (error) {
     console.error('[Auth] Erro Supabase ao editar usuário:', error.message);
-    return { ok: false, erro: 'Não foi possível salvar. Tente novamente.' };
+    return { ok: false, erro: _mensagemServidor(error, 'Não foi possível salvar. Tente novamente.') };
   }
 
   const resultado = data?.[0];
@@ -230,6 +238,7 @@ async function editarUsuario(cpfAlvo, campos, senhaAdminConfirmacao) {
 function sair() {
   const saindo = _sessaoAtual;
   limparSessao();
+  encerrarSessaoRemota();
   Router.definirUsuario(null);
   emitir('7tom:logout', { usuario: saindo });
   Router.navegar('acesso', {}, true);
@@ -264,7 +273,7 @@ async function excluirUsuario(cpfAlvo, senhaAdminConfirmacao) {
 
   if (error) {
     console.error('[Auth] Erro Supabase ao excluir usuário:', error.message);
-    return { ok: false, erro: 'Não foi possível excluir. Tente novamente.' };
+    return { ok: false, erro: _mensagemServidor(error, 'Não foi possível excluir. Tente novamente.') };
   }
 
   const resultado = data?.[0];
@@ -305,7 +314,7 @@ async function definirStatusMembro(cpfAlvo, ativo, senhaAdminConfirmacao) {
 
   if (error) {
     console.error('[Auth] Erro Supabase ao mudar status do membro:', error.message);
-    return { ok: false, erro: 'Não foi possível concluir. Tente novamente.' };
+    return { ok: false, erro: _mensagemServidor(error, 'Não foi possível concluir. Tente novamente.') };
   }
 
   const resultado = data?.[0];
@@ -357,7 +366,7 @@ async function criarUsuario(cpfNovo, nomeNovo, papelNovo, senhaAdminConfirmacao,
 
   if (error) {
     console.error('[Auth] Erro Supabase ao criar usuário:', error.message);
-    return { ok: false, erro: 'Não foi possível criar o membro. Tente novamente.' };
+    return { ok: false, erro: _mensagemServidor(error, 'Não foi possível criar o membro. Tente novamente.') };
   }
 
   const resultado = data?.[0];
@@ -365,11 +374,19 @@ async function criarUsuario(cpfNovo, nomeNovo, papelNovo, senhaAdminConfirmacao,
     return { ok: false, erro: resultado?.mensagem ?? 'Não foi possível criar o membro.' };
   }
 
-  return { ok: true };
+  return { ok: true, senhaTemporaria: resultado.senha_temporaria ?? null };
 }
 
 function init() {
+  // O servidor encerrou a sessão (expirada ou derrubada em outro aparelho): volta para o login.
+  document.addEventListener('7tom:sessao-expirada', () => { if (_sessaoAtual) sair(); });
+
   const sessao = lerSessao();
+  // Sessão salva antes da API v2 não tem token do servidor: pede login de novo.
+  if (sessao && !temSessaoRemota()) {
+    limparSessao();
+    return null;
+  }
   if (sessao) {
     _sessaoAtual = sessao;
     console.info(`[Auth] Sessão restaurada — ${sessao.nome}`);

@@ -16,4 +16,290 @@ if (!globalThis[_chave]) {
   });
 }
 
-export const supabase = globalThis[_chave];
+const _cliente = globalThis[_chave];
+
+/* ═══════════════════════════════════════════════════════════════════
+   ■ PONTE PARA A API v2 DO BANCO (out/2026)
+   O banco passou a aceitar só as funções com sessão (sessao_entrar +
+   api_*). As antigas (autenticar_usuario, listar_*_por_path, salvar_*…)
+   foram bloqueadas porque deixavam qualquer um com a chave pública ler
+   a equipe. Esta ponte mantém o resto do app chamando os nomes antigos
+   e traduz cada chamada para a função nova, devolvendo os dados no
+   formato antigo.
+
+   Identificação dos membros: a API nova só devolve o CPF da própria
+   pessoa; os demais vêm com `uid`. No aparelho, a chave local (`cpf`)
+   de cada membro é o CPF real para quem está logado e o `uid` para os
+   outros. `_uidDe()` / `_chaveDe()` fazem a conversão.
+═══════════════════════════════════════════════════════════════════ */
+
+const CHAVE_TOKEN = '7tom:token';
+const CHAVE_EU    = '7tom:eu';
+
+const _ss = {
+  get(k)    { try { return sessionStorage.getItem(k); } catch { return null; } },
+  set(k, v) { try { sessionStorage.setItem(k, v); } catch { /* sem storage */ } },
+  del(k)    { try { sessionStorage.removeItem(k); } catch { /* sem storage */ } },
+};
+
+let _token = _ss.get(CHAVE_TOKEN);
+let _eu    = (() => { try { return JSON.parse(_ss.get(CHAVE_EU) || 'null'); } catch { return null; } })();
+/** uid -> membro (último retrato vindo do servidor), usado para completar edições parciais. */
+const _membros = new Map();
+
+function _guardarSessao(token, usuario) {
+  _token = token;
+  _eu    = { uid: usuario.uid, cpf: usuario.cpf, path: usuario.path };
+  _ss.set(CHAVE_TOKEN, token);
+  _ss.set(CHAVE_EU, JSON.stringify(_eu));
+}
+
+function _esquecerSessao() {
+  _token = null; _eu = null; _membros.clear();
+  _ss.del(CHAVE_TOKEN); _ss.del(CHAVE_EU);
+}
+
+const _chaveDe = (uid) => (uid && _eu && uid === _eu.uid ? _eu.cpf : uid);
+const _uidDe   = (chave) => (chave && _eu && chave === _eu.cpf ? _eu.uid : chave);
+
+const _ok   = (data) => ({ data, error: null });
+const _erro = (message, extra = {}) => ({ data: null, error: { message, ...extra } });
+
+/** Chama uma função nova do banco; avisa o app se a sessão expirou. */
+async function _api(nome, args) {
+  if (!_token && nome !== 'sessao_entrar') return _erro('SESSAO_INVALIDA', { code: '28000' });
+  const r = await _cliente.rpc(nome, args);
+  if (r.error && /SESSAO_INVALIDA/.test(r.error.message ?? '')) {
+    _esquecerSessao();
+    try { document.dispatchEvent(new CustomEvent('7tom:sessao-expirada')); } catch { /* fora do navegador */ }
+  }
+  return r;
+}
+
+/* ── Leitura: api_sincronizar devolve tudo de uma vez ─────────────── */
+let _sinc = null;   // { em: ms, promessa }
+function _sincronizar() {
+  if (_sinc && Date.now() - _sinc.em < 4000) return _sinc.promessa;
+  const promessa = _api('api_sincronizar', { token_input: _token }).then(r => {
+    if (r.error) { _sinc = null; return r; }
+    for (const m of r.data?.equipe ?? []) _membros.set(m.uid, m);
+    return r;
+  });
+  _sinc = { em: Date.now(), promessa };
+  return promessa;
+}
+const _invalidarLeitura = () => { _sinc = null; };
+
+const _linhaMembro = (m) => ({
+  uid: m.uid, cpf: _chaveDe(m.uid) ?? m.cpf, nome: m.nome, funcao_id: m.papel,
+  instrumento_principal: m.instrumentoPrincipal ?? '', instrumentos: m.instrumentos ?? [],
+  path: m.path ?? _eu?.path ?? '', ativo: m.ativo !== false, senha_provisoria: !!m.senhaProvisoria,
+  cpf_mascarado: m.cpfMascarado ?? null,   // só vem para Diretor(a)/root, já mascarado pelo servidor
+});
+const _linhaMusica = (m) => ({
+  id: m.id, titulo: m.titulo, autor: m.autor, tom: m.tom, cifra: m.cifra,
+  url_partitura: m.urlPartitura, tags: m.tags ?? [], colecao: m.colecao ?? '',
+  path: m.path, atualizado_em: m.atualizadoEm, criado_em: m.atualizadoEm,
+});
+const _linhaEscala = (e) => ({
+  id: e.id, tipo: e.tipo, tipo_culto: e.tipoCulto, titulo: e.titulo, data_iso: e.dataISO,
+  hora_inicio: e.horaInicio, musica_ids: e.musicaIds ?? [], observacoes: e.observacoes,
+  path: _eu?.path, atualizado_em: e.atualizadoEm, criado_em: e.atualizadoEm,
+  alocacoes: (e.alocacoes ?? []).map(a => ({ cpf: _chaveDe(a.uid), instrumento: a.instrumento ?? '', observacoes: '' })),
+});
+const _linhaEvento = (e) => ({
+  id: e.id, tipo: e.tipo, titulo: e.titulo, data_iso: e.dataISO, hora_inicio: e.horaInicio,
+  local: e.local, descricao: e.descricao, aberto: e.aberto, criador_cpf: _chaveDe(e.criadorUid),
+  path: _eu?.path,
+  respostas: (e.respostas ?? []).map(r => ({ cpf: _chaveDe(r.uid), status: r.status, mensagem: r.mensagem ?? '' })),
+});
+
+async function _listar(parte, mapear) {
+  const r = await _sincronizar();
+  if (r.error) return r;
+  return _ok((r.data?.[parte] ?? []).map(mapear));
+}
+
+/** Resultado no formato antigo das funções de gestão: [{ ok, mensagem }]. */
+function _resultadoGestao(r, extra = () => ({})) {
+  if (r.error) return r;
+  if (r.data?.erro) return _ok([{ ok: false, mensagem: r.data.erro }]);
+  _invalidarLeitura();
+  return _ok([{ ok: true, ...extra(r.data) }]);
+}
+
+/** A edição nova exige todos os campos: completa com o último retrato do membro. */
+async function _membroCompleto(uid) {
+  if (!_membros.has(uid)) await _sincronizar();
+  return _membros.get(uid) ?? null;
+}
+
+const _traducoes = {
+  async autenticar_usuario({ cpf_input, senha_input }) {
+    const r = await _api('sessao_entrar', { cpf_input, senha_input });
+    if (r.error) return r;
+    const d = r.data ?? {};
+    if (!d.ok) {
+      if (/incorretos/i.test(d.erro ?? '')) return _ok([]);
+      if (/desativada/i.test(d.erro ?? '')) return _ok([{ ativo: false }]);
+      return _erro(d.erro ?? 'Não foi possível entrar.', { amigavel: true });
+    }
+    _guardarSessao(d.token, d.usuario);
+    _invalidarLeitura();
+    const u = d.usuario;
+    return _ok([{
+      uid: u.uid, cpf: u.cpf ?? cpf_input, nome: u.nome, email: null, funcao_id: u.papel,
+      path: u.path, instrumento_principal: u.instrumentoPrincipal ?? null,
+      senha_provisoria: !!u.senhaProvisoria, ativo: u.ativo !== false,
+    }]);
+  },
+
+  async concluir_onboarding({ senha_atual_input, senha_nova_input, instrumento_input }) {
+    const r = await _api('api_definir_senha', {
+      token_input: _token, senha_atual_input, senha_nova_input, instrumento_input: instrumento_input || null,
+    });
+    return _resultadoGestao(r);
+  },
+
+  listar_usuarios_por_path: () => _listar('equipe',  _linhaMembro),
+  listar_musicas_por_path:  () => _listar('musicas', _linhaMusica),
+  listar_escalas_por_path:  () => _listar('escalas', _linhaEscala),
+  listar_eventos_por_path:  () => _listar('eventos', _linhaEvento),
+
+  async salvar_musica(a) {
+    const r = await _api('api_salvar_musica', {
+      token_input: _token, musica_id_input: a.musica_id_input ?? null, titulo_input: a.titulo_input,
+      autor_input: a.autor_input ?? '', tom_input: a.tom_input ?? '', cifra_input: a.cifra_input ?? '',
+      url_partitura_input: a.url_partitura_input ?? '', tags_input: a.tags_input ?? [],
+      colecao_input: a.colecao_input ?? '',
+    });
+    if (r.error) return r;
+    _invalidarLeitura();
+    return _ok(_linhaMusica(r.data));
+  },
+  async deletar_musica({ musica_id_input }) {
+    const r = await _api('api_excluir_musica', { token_input: _token, musica_id_input });
+    if (!r.error) _invalidarLeitura();
+    return r;
+  },
+
+  async salvar_escala(a) {
+    const r = await _api('api_salvar_escala', {
+      token_input: _token, escala_id_input: a.escala_id_input ?? null,
+      tipo_culto_input: a.tipo_culto_input ?? null, data_iso_input: a.data_iso_input,
+      titulo_input: a.titulo_input ?? '', hora_inicio_input: a.hora_inicio_input ?? '',
+      musica_ids_input: a.musica_ids_input ?? [], observacoes_input: a.observacoes_input ?? '',
+    });
+    if (r.error) return r;
+    _invalidarLeitura();
+    return _ok(_linhaEscala(r.data));
+  },
+  async deletar_escala({ escala_id_input }) {
+    const r = await _api('api_excluir_escala', { token_input: _token, escala_id_input });
+    if (!r.error) _invalidarLeitura();
+    return r;
+  },
+  async salvar_alocacao(a) {
+    const r = await _api('api_salvar_alocacao', {
+      token_input: _token, escala_id_input: a.escala_id_input,
+      membro_uid_input: _uidDe(a.usuario_cpf_input), instrumento_input: a.instrumento_input ?? '',
+    });
+    if (!r.error) _invalidarLeitura();
+    return r;
+  },
+  async remover_alocacao(a) {
+    const r = await _api('api_remover_alocacao', {
+      token_input: _token, escala_id_input: a.escala_id_input, membro_uid_input: _uidDe(a.usuario_cpf_input),
+    });
+    if (!r.error) _invalidarLeitura();
+    return r;
+  },
+
+  async salvar_evento(a) {
+    const r = await _api('api_salvar_evento', {
+      token_input: _token, evento_id_input: null, tipo_input: a.tipo_input, titulo_input: a.titulo_input,
+      data_iso_input: a.data_iso_input, hora_inicio_input: a.hora_inicio_input ?? '',
+      local_input: a.local_input ?? '', descricao_input: a.descricao_input ?? '',
+    });
+    if (r.error) return r;
+    _invalidarLeitura();
+    return _ok(_linhaEvento(r.data));
+  },
+  async encerrar_evento({ evento_id_input }) {
+    const r = await _api('api_definir_inscricoes', { token_input: _token, evento_id_input, aberto_input: false });
+    if (!r.error) _invalidarLeitura();
+    return r;
+  },
+  async salvar_resposta(a) {
+    const r = await _api('api_responder_evento', {
+      token_input: _token, evento_id_input: a.evento_id_input,
+      status_input: a.status_input, mensagem_input: a.mensagem_input ?? '',
+    });
+    if (!r.error) _invalidarLeitura();
+    return r;
+  },
+  async remover_resposta(a) {
+    const r = await _api('api_responder_evento', {
+      token_input: _token, evento_id_input: a.evento_id_input, status_input: null, mensagem_input: '',
+    });
+    if (!r.error) _invalidarLeitura();
+    return r;
+  },
+
+  async criar_usuario(a) {
+    const r = await _api('api_criar_membro', {
+      token_input: _token, senha_confirmacao_input: a.senha_admin_input, cpf_input: a.cpf_novo_input,
+      nome_input: a.nome_novo_input, papel_input: a.papel_novo_input || 'musico', instrumentos_input: [],
+      senha_inicial_input: a.senha_inicial_input ?? null, path_input: a.path_override_input ?? null,
+    });
+    return _resultadoGestao(r, d => ({ senha_temporaria: d.senhaTemporaria, uid: d.membro?.uid }));
+  },
+  async editar_usuario(a) {
+    const uid = _uidDe(a.cpf_alvo_input);
+    const m = await _membroCompleto(uid);
+    if (!m) return _ok([{ ok: false, mensagem: 'Membro não encontrado. Atualize a lista da equipe.' }]);
+    const r = await _api('api_editar_membro', {
+      token_input: _token, senha_confirmacao_input: a.senha_admin_input, membro_uid_input: uid,
+      nome_input: a.nome_input ?? m.nome, papel_input: a.papel_input ?? m.papel,
+      instrumentos_input: a.instrumentos_input ?? m.instrumentos ?? [],
+      ativo_input: a.ativo_input ?? (m.ativo !== false), path_input: a.path_override_input ?? null,
+    });
+    return _resultadoGestao(r);
+  },
+  async definir_status_membro(a) {
+    return _traducoes.editar_usuario({
+      senha_admin_input: a.senha_admin_input, cpf_alvo_input: a.cpf_alvo_input, ativo_input: a.ativo_input,
+    });
+  },
+  async deletar_usuario(a) {
+    const r = await _api('api_excluir_membro', {
+      token_input: _token, senha_confirmacao_input: a.senha_admin_input, membro_uid_input: _uidDe(a.cpf_alvo_input),
+    });
+    return _resultadoGestao(r);
+  },
+
+  async sugerir_musica() {
+    return _erro('Sugestão de música não está disponível nesta versão.');
+  },
+};
+
+/**
+ * Cliente usado pelo app. `rpc()` traduz os nomes antigos; funções que
+ * já existem com o mesmo nome no banco (extras de música) passam direto.
+ */
+export const supabase = {
+  rpc(nome, args = {}) {
+    const traduzir = _traducoes[nome];
+    return traduzir ? traduzir(args) : _cliente.rpc(nome, args);
+  },
+  from(...a) { return _cliente.from(...a); },
+};
+
+/** Encerra a sessão no servidor (melhor esforço) e no aparelho. */
+export async function encerrarSessaoRemota() {
+  const token = _token;
+  _esquecerSessao();
+  if (token) { try { await _cliente.rpc('sessao_sair', { token_input: token }); } catch { /* offline */ } }
+}
+
+export const temSessaoRemota = () => !!_token;

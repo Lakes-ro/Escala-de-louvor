@@ -149,6 +149,7 @@ function htmlCardMembro(m) {
       <div class="membro-card-info">
         <span class="membro-card-nome">${m.nome}</span>
         <span class="membro-card-instrs">${instrs}</span>
+        ${m.cpfMascarado ? `<span class="membro-card-instrs">CPF ${m.cpfMascarado}</span>` : ''}
         <div class="membro-card-badges">
           <span class="badge ${cls}">${label}</span>
           ${m.ativo === false ? '<span class="badge">Inativo</span>' : ''}
@@ -181,8 +182,11 @@ function htmlFormMembro(membro = null) {
   const edit = !!membro;
   const v    = membro ?? {};
   const ehRootLogado = _ehRootLogado();
-  const cpfFormatado = v.cpf
-    ? v.cpf.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4') : '';
+  // O servidor só envia o CPF completo da própria pessoa. Dos demais, só o
+  // Diretor(a) recebe uma versão mascarada (123.***.***-**).
+  const cpfFormatado = !v.cpf ? ''
+    : /^\d{11}$/.test(v.cpf) ? v.cpf.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4')
+    : (v.cpfMascarado || '***.***.***-**');
   const instrCheck = i => (v.instrumentos ?? []).includes(i) ? 'checked' : '';
   const opcoesPapel = PAPEIS.map(p =>
     `<option value="${p.valor}"${p.valor === (v.papel ?? 'musico') ? ' selected' : ''}>${p.label}</option>`
@@ -263,7 +267,7 @@ function htmlFormMembro(membro = null) {
             <div class="campo-grupo">
               <label class="campo-label" for="fm-senha-inicial">Senha inicial (opcional)</label>
               <input id="fm-senha-inicial" name="senhaInicial" class="campo-input" type="text"
-                placeholder="Deixe em branco para usar o padrão (123456)"
+                placeholder="Deixe em branco para gerar uma senha automática"
                 autocomplete="off" />
               <span class="campo-dica">
                 A pessoa será obrigada a trocar essa senha no primeiro acesso, seja qual for.
@@ -655,7 +659,7 @@ function _abrirModal(tela, membro) {
         await DB.usuarios.salvar({ cpf, nome, papel, instrumentos, ativo: true });
 
         window.__7tomToast?.exibir(
-          `${nome} foi convidado! Senha provisória: ${senhaInicial.trim() || '123456'} — combine com a pessoa.`,
+          `${nome} foi convidado! Senha provisória: ${resultado.senhaTemporaria || senhaInicial.trim()} — combine com a pessoa.`,
           'sucesso'
         );
 

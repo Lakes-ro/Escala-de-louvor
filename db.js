@@ -448,6 +448,8 @@ const usuarios = {
             path:                  remoto.path,
             ativo:                 remoto.ativo,
             senhaProvisoria:       remoto.senha_provisoria,
+            uid:                   remoto.uid ?? local?.uid ?? null,
+            cpfMascarado:          remoto.cpf_mascarado ?? null,
             atualizadoEm:          new Date().toISOString(),
           });
         };
