@@ -183,7 +183,7 @@ function htmlCardMembro(m) {
         <button class="btn-acao-pequeno btn-editar-membro" type="button"
           data-cpf="${m.cpf}" aria-label="Editar ${m.nome}">
           ${IC.editar} Editar
-        </button>` : `<span class="campo-dica" title="Líderes são geridos pelo administrador">Gerido pelo administrador</span>`}
+        </button>` : `<span class="campo-dica" title="Alterações em líderes: abra um chamado na aba Suporte">Líder · via Suporte</span>`}
         ${podeGerenciar && !ehEuMesmo ? `
           <button class="btn-acao-pequeno btn-acao-perigoso btn-excluir-membro" type="button"
             data-cpf="${m.cpf}" aria-label="Excluir ${m.nome}">
@@ -251,7 +251,7 @@ function htmlFormMembro(membro = null) {
             </select>
             <span class="campo-dica">${ehRootLogado
               ? 'Diretor e Associado são líderes: têm os mesmos privilégios e cadastram os Músicos e Convidados da igreja deles.'
-              : 'Você cadastra Músicos e Convidados. Novos líderes são cadastrados pelo administrador.'}</span>
+              : 'Você cadastra Músicos e Convidados. Para novos líderes, abra um chamado na aba Suporte.'}</span>
           </div>
           ${ehRootLogado ? `
             <div class="campo-grupo">

@@ -161,7 +161,7 @@ export function htmlNavEquipe(ativa, extra = '') {
     <div class="acessos-cabecalho">
       <h1 class="dash-secao-titulo">Equipe ${extra}</h1>
       <nav class="acessos-abas" aria-label="Gestão da equipe">
-        ${aba('equipe', 'Usuários')}${aba('acessos', 'Acessos')}
+        ${aba('equipe', 'Usuários')}${aba('acessos', 'Acessos')}${aba('suporte', ehRoot() ? 'Chamados' : 'Suporte')}
       </nav>
     </div>`;
 }
@@ -293,7 +293,7 @@ function htmlCascata(membros) {
   const corpo = raizes.map(n => htmlNo(n, termo)).join('');
   if (!corpo) return '<p class="escala-vazio">Ninguém encontrado.</p>';
 
-  const semOrigem = raizes.some(r => !r.criadoPor && r.papel !== 'root');
+  const semOrigem = ehRoot() && raizes.some(r => !r.criadoPor && r.papel !== 'root');
   return `
     <ul class="acessos-arvore" role="tree" aria-label="Quem cadastrou quem">${corpo}</ul>
     ${semOrigem ? `<p class="campo-dica acessos-dica">Pessoas no primeiro nível sem um líder acima foram cadastradas antes de o sistema começar a registrar quem cadastra quem.</p>` : ''}`;
@@ -458,7 +458,7 @@ async function renderizar() {
 
   const regraCascata = ehRoot()
     ? 'Como administrador você vê e controla todas as igrejas. Você cadastra os líderes (Diretor e Associado) e escolhe a igreja de cada um; cada líder cadastra os Músicos e Convidados da própria igreja.'
-    : 'Você cadastra e gerencia os Músicos e Convidados da sua igreja. Novos líderes são cadastrados pelo administrador.';
+    : 'Você cadastra e gerencia os Músicos e Convidados da sua igreja. Para novos líderes ou mudanças de líder, abra um chamado na aba Suporte.';
 
   tela.innerHTML = `
     <div class="inner-page acessos-inner">

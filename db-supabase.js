@@ -339,3 +339,15 @@ export function excluirMembro(uid, senhaConfirmacao) {
     token_input: _token, senha_confirmacao_input: senhaConfirmacao, membro_uid_input: uid,
   });
 }
+
+/* ── Chamados de suporte (líderes abrem, administrador responde) ───── */
+export const listarChamados = () => _api('api_chamados', { token_input: _token });
+export const abrirChamado = (categoria, assunto, texto) => _api('api_chamado_abrir', {
+  token_input: _token, categoria_input: categoria, assunto_input: assunto, texto_input: texto,
+});
+export const responderChamado = (id, texto) => _api('api_chamado_responder', {
+  token_input: _token, chamado_id_input: id, texto_input: texto,
+});
+export const mudarStatusChamado = (id, status) => _api('api_chamado_status', {
+  token_input: _token, chamado_id_input: id, status_input: status,
+});

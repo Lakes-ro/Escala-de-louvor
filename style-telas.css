@@ -1009,3 +1009,118 @@ body:has(.nav-inferior:not([hidden])) .tela.tela-ativa {
 .btn-acao-perigoso { color: var(--cor-erro); }
 .btn-acao-perigoso:hover { background-color: var(--cor-erro-bg); }
 .membro-card-acoes { flex-wrap: wrap; justify-content: flex-end; }
+
+/* ───────────────────────────────────────────────────────────────────
+   CHAMADOS DE SUPORTE (tela-chamados.js)
+─────────────────────────────────────────────────────────────────── */
+.chamados-barra {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--esp-3);
+  margin-bottom: var(--esp-4);
+}
+
+.chamados-lista {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  background-color: var(--cor-superfice);
+  border: 1px solid var(--cor-borda-sutil);
+  border-radius: var(--raio-lg);
+  overflow: hidden;
+}
+
+.chamado-item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-1);
+  width: 100%;
+  padding: var(--esp-4);
+  background: none;
+  border: none;
+  border-bottom: 1px solid var(--cor-borda-sutil);
+  text-align: left;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.chamados-lista li:last-child .chamado-item { border-bottom: none; }
+.chamado-item:hover { background-color: var(--cor-hover); }
+
+.chamado-item-topo {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--esp-3);
+}
+
+.chamado-item-assunto { color: var(--cor-texto-principal); }
+
+.chamado-item-meta {
+  font-size: var(--texto-xs);
+  color: var(--cor-texto-secundario);
+}
+
+.chamado-aguardando { color: var(--cor-aviso); }
+
+.chamado-modal { max-width: 560px; }
+
+.chamado-conversa {
+  list-style: none;
+  margin: var(--esp-3) 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-3);
+  max-height: 45vh;
+  overflow-y: auto;
+}
+
+.chamado-msg {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-1);
+  max-width: 88%;
+  padding: var(--esp-3) var(--esp-4);
+  border-radius: var(--raio-lg);
+  background-color: var(--cor-fundo-alt);
+  align-self: flex-start;
+}
+
+.chamado-msg-suporte {
+  align-self: flex-end;
+  background-color: var(--cor-info-bg);
+}
+
+.chamado-msg-autor {
+  font-size: var(--texto-xs);
+  font-weight: 600;
+  color: var(--cor-texto-secundario);
+}
+
+.chamado-msg-texto {
+  font-size: var(--texto-sm);
+  color: var(--cor-texto-principal);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.chamado-textarea { min-height: 88px; resize: vertical; }
+
+.chamado-acoes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--esp-3);
+  margin-top: var(--esp-3);
+}
+
+.chamado-acoes-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--esp-2);
+}

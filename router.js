@@ -21,6 +21,7 @@
  *    #eventos         → ensaios extras e eventos especiais
  *    #equipe          → gestão da equipe (lider/diretor/associado/root)
  *    #acessos         → acessos em cascata e histórico (diretor/associado/root)
+ *    #suporte         → chamados: líderes abrem, administrador responde
  *    #perfil          → perfil do usuário logado
  * ═══════════════════════════════════════════════════════════════════
  */
@@ -93,6 +94,13 @@ const ROTAS = new Map([
   ['acessos', {
     tela:    'tela-acessos',
     titulo:  '7° Tom — Acessos',
+    papeis:  ['lider', 'diretor', 'associado', 'root'],
+    publica: false,
+  }],
+
+  ['suporte', {
+    tela:    'tela-chamados',
+    titulo:  '7° Tom — Suporte',
     papeis:  ['lider', 'diretor', 'associado', 'root'],
     publica: false,
   }],
