@@ -1963,3 +1963,289 @@
   .escala-lista-item,
   .hist-item { break-inside: avoid; }
 }
+
+/* ───────────────────────────────────────────────────────────────────
+   15. ANÁLISE AUTOMÁTICA DE ACORDES (analise-audio.js)
+─────────────────────────────────────────────────────────────────── */
+.campo-input-arquivo {
+  height: auto;
+  padding: var(--esp-2) var(--esp-3);
+  font-size: var(--texto-sm);
+  letter-spacing: 0;
+  cursor: pointer;
+}
+
+.analise-progresso {
+  width: 100%;
+  height: 6px;
+  border-radius: var(--raio-full);
+  background-color: var(--cor-fundo-alt);
+  overflow: hidden;
+}
+
+.analise-progresso[hidden] { display: none; }
+
+.analise-progresso-barra {
+  height: 100%;
+  width: 0;
+  background-color: var(--cor-marca-acento);
+  border-radius: var(--raio-full);
+  transition: width var(--transicao-media);
+}
+
+/* Faixa informativa na tela de cifra */
+.cifra-analise-info {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--esp-2) var(--esp-4);
+  padding: var(--esp-3) var(--esp-4);
+  background-color: var(--cor-info-bg);
+  color: var(--cor-info);
+  border-radius: var(--raio-md);
+  font-size: var(--texto-xs);
+  transition: background-color var(--transicao-media), color var(--transicao-media);
+}
+
+.cifra-analise-info strong { font-weight: 700; }
+
+.cifra-analise-aviso {
+  flex-basis: 100%;
+  color: var(--cor-aviso);
+  font-weight: 600;
+}
+
+.cifra-analise-acoes {
+  display: flex;
+  gap: var(--esp-2);
+  margin-left: auto;
+}
+
+/* Editor de acordes detectados */
+.acordes-editor-lista {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-2);
+}
+
+.acordes-editor-secao {
+  margin-top: var(--esp-3);
+  font-size: var(--texto-xs);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--cor-marca-acento);
+}
+
+.acordes-editor-item {
+  display: grid;
+  grid-template-columns: 74px 1fr 92px 46px;
+  align-items: center;
+  gap: var(--esp-2);
+  padding: var(--esp-2) var(--esp-3);
+  border: 1px solid var(--cor-borda-sutil);
+  border-radius: var(--raio-md);
+  background-color: var(--cor-superfice);
+}
+
+.acordes-editor-item-baixa {
+  border-color: var(--cor-aviso);
+  background-color: var(--cor-aviso-bg);
+}
+
+.acordes-editor-pos,
+.acordes-editor-tempo {
+  font-size: var(--texto-xs);
+  color: var(--cor-texto-terciario);
+  font-variant-numeric: tabular-nums;
+}
+
+.acordes-editor-input {
+  height: 38px;
+  padding: 0 var(--esp-3);
+  font-size: var(--texto-md);
+  font-weight: 700;
+  letter-spacing: 0;
+}
+
+.acordes-editor-conf {
+  font-size: var(--texto-xs);
+  font-weight: 700;
+  text-align: right;
+  color: var(--cor-texto-terciario);
+}
+
+@media print {
+  .cifra-analise-info { display: none !important; }
+}
+
+
+/* ───────────────────────────────────────────────────────────────────
+   16. DROPDOWN CUSTOMIZADO (dropdown.js — substitui <select> nativo)
+─────────────────────────────────────────────────────────────────── */
+.dd {
+  position: relative;
+  display: inline-flex;
+  max-width: 100%;
+}
+
+.dd-nativo {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+}
+
+.dd-botao {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--esp-2);
+  width: 100%;
+  min-width: 80px;
+  height: var(--toque-min);
+  padding: 0 var(--esp-3) 0 var(--esp-4);
+  background-color: var(--cor-fundo);
+  color: var(--cor-texto-principal);
+  border: 1.5px solid var(--cor-borda);
+  border-radius: var(--raio-md);
+  font-size: var(--texto-sm);
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    background-color var(--transicao-media),
+    color var(--transicao-media),
+    border-color var(--transicao-rapida);
+}
+
+.dd-botao:hover { border-color: var(--cor-marca-secundaria); }
+
+.dd-botao:focus-visible,
+.dd.dd-aberto .dd-botao {
+  outline: none;
+  border-color: var(--cor-marca-primaria);
+  box-shadow: 0 0 0 3px rgba(55, 48, 163, .15);
+}
+
+.tema-escuro .dd-botao:focus-visible,
+.tema-escuro .dd.dd-aberto .dd-botao {
+  box-shadow: 0 0 0 3px rgba(129, 140, 248, .20);
+}
+
+.dd-botao:disabled {
+  opacity: .5;
+  cursor: not-allowed;
+}
+
+.dd-rotulo {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dd-rotulo-vazio { color: var(--cor-texto-terciario); font-weight: 400; }
+
+.dd-seta {
+  display: flex;
+  flex-shrink: 0;
+  color: var(--cor-texto-terciario);
+  transition: transform var(--transicao-rapida);
+}
+
+.dd-seta svg {
+  width: 18px;
+  height: 18px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.dd.dd-aberto .dd-seta { transform: rotate(180deg); }
+
+/* Lista: posição FIXA (nunca sai da tela) e acima dos modais */
+.dd-lista {
+  position: fixed;
+  z-index: 260;
+  list-style: none;
+  margin: 0;
+  padding: var(--esp-1);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  background-color: var(--cor-superfice-elevada);
+  border: 1px solid var(--cor-borda);
+  border-radius: var(--raio-md);
+  box-shadow: var(--sombra-forte);
+  outline: none;
+}
+
+.dd-lista[hidden] { display: none; }
+
+.dd-opcao {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--esp-3);
+  min-height: var(--toque-min);
+  padding: var(--esp-2) var(--esp-3);
+  border-radius: var(--raio-sm);
+  font-size: var(--texto-sm);
+  font-weight: 500;
+  color: var(--cor-texto-principal);
+  cursor: pointer;
+}
+
+.dd-opcao-grupo { padding-left: var(--esp-5); }
+
+.dd-opcao-ativa { background-color: var(--cor-hover); }
+
+.dd-opcao[aria-selected="true"] {
+  font-weight: 700;
+  color: var(--cor-marca-primaria);
+}
+
+.dd-opcao[aria-disabled="true"] {
+  opacity: .45;
+  cursor: not-allowed;
+}
+
+.dd-opcao-check {
+  display: none;
+  flex-shrink: 0;
+  color: var(--cor-marca-acento);
+}
+
+.dd-opcao[aria-selected="true"] .dd-opcao-check { display: flex; }
+
+.dd-opcao-check svg {
+  width: 16px;
+  height: 16px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.dd-grupo {
+  padding: var(--esp-2) var(--esp-3) var(--esp-1);
+  font-size: var(--texto-xs);
+  font-weight: 700;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: var(--cor-texto-terciario);
+}
+
+@media print {
+  .dd-lista { display: none !important; }
+}

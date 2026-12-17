@@ -38,6 +38,7 @@ const IC = Object.freeze({
 });
 
 const NOME_PAPEL = Object.freeze({
+  lider:     'Líder',
   diretor:   'Diretor de Louvor',
   associado: 'Associado',
   musico:    'Músico',

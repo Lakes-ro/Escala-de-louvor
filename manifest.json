@@ -10,7 +10,11 @@
   "theme_color": "#1e1b4b",
   "lang": "pt-BR",
   "dir": "ltr",
-  "categories": ["music", "productivity", "utilities"],
+  "categories": [
+    "music",
+    "productivity",
+    "utilities"
+  ],
   "icons": [
     {
       "src": "icon-192.png",
@@ -37,29 +41,30 @@
       "purpose": "maskable"
     }
   ],
-  "screenshots": [
-    {
-      "src": "screenshot-mobile.png",
-      "sizes": "390x844",
-      "type": "image/png",
-      "form_factor": "narrow",
-      "label": "Tela de acesso do 7° Tom"
-    }
-  ],
   "shortcuts": [
     {
-      "name": "Próximo Culto",
-      "short_name": "Culto",
-      "description": "Ver escala do próximo culto",
-      "url": "./index.html#escala-proxima",
-      "icons": [{ "src": "icon-192.png", "sizes": "192x192" }]
+      "name": "Escalas",
+      "short_name": "Escalas",
+      "description": "Ver o baú de escalas e o próximo culto",
+      "url": "./index.html#escalas",
+      "icons": [
+        {
+          "src": "icon-192.png",
+          "sizes": "192x192"
+        }
+      ]
     },
     {
       "name": "Cifras",
       "short_name": "Cifras",
-      "description": "Abrir baú de cifras",
-      "url": "./index.html#cifras",
-      "icons": [{ "src": "icon-192.png", "sizes": "192x192" }]
+      "description": "Abrir o catálogo de músicas e cifras",
+      "url": "./index.html#musicas",
+      "icons": [
+        {
+          "src": "icon-192.png",
+          "sizes": "192x192"
+        }
+      ]
     }
   ],
   "prefer_related_applications": false
