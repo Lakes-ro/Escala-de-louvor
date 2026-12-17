@@ -85,7 +85,8 @@
 
 'use strict';
 
-import { supabase, listarIndisponiveis, definirIndisponibilidade, definirTomEscala, listarAlteracoesBanda } from './db-supabase.js';
+import { supabase, listarIndisponiveis, definirIndisponibilidade, definirTomEscala, listarAlteracoesBanda,
+         obterAgendaIgreja, salvarAgendaIgreja } from './db-supabase.js';
 
 /* ═══════════════════════════════════════════════════════════════════
    ■ CONFIGURAÇÃO DO BANCO
@@ -1124,6 +1125,15 @@ function _somarDiasISO(iso, dias) {
   return new Date(Date.UTC(a, m - 1, d + dias)).toISOString().slice(0, 10);
 }
 
+/** Dias entre o ensaio oficial e o culto principal, pela agenda da igreja (padrão 1). */
+async function _diasEnsaioAteCulto() {
+  const ag = (await config.get('agendaIgreja').catch(() => null)) ?? [];
+  const ensaio = ag.find?.(d => d.tipoCulto === 'ensaio-sexta');
+  const culto  = ag.find?.(d => d.tipoCulto === 'sabado-manha');
+  if (!ensaio || !culto) return 1;
+  return ((Number(culto.diaSemana) - Number(ensaio.diaSemana) + 7) % 7) || 7;
+}
+
 async function _acharEscalaDoDia(iso, tipoCulto) {
   const doDia = await escalas.listarPorPeriodo(iso, iso);
   return doDia.find(e => e.tipoCulto === tipoCulto) ?? null;
@@ -1147,7 +1157,7 @@ const alocacoes = {
     const escala = await escalas.buscarPorId(escalaId);
     if (escala?.tipoCulto !== 'ensaio-sexta') return proprias;
 
-    const sabado = await _acharEscalaDoDia(_somarDiasISO(escala.dataISO, 1), 'sabado-manha');
+    const sabado = await _acharEscalaDoDia(_somarDiasISO(escala.dataISO, await _diasEnsaioAteCulto()), 'sabado-manha');
     if (!sabado) return proprias;
 
     const doSabado  = await listarViaCursor('alocacoes', 'por_escala', IDBKeyRange.only(sabado.id));
@@ -1166,7 +1176,7 @@ const alocacoes = {
       const escala = await escalas.buscarPorId(aloc.escalaId);
       if (escala?.tipoCulto !== 'sabado-manha') continue;
 
-      const sexta = await _acharEscalaDoDia(_somarDiasISO(escala.dataISO, -1), 'ensaio-sexta');
+      const sexta = await _acharEscalaDoDia(_somarDiasISO(escala.dataISO, -(await _diasEnsaioAteCulto())), 'ensaio-sexta');
       if (!sexta) continue;
       if (proprias.some(p => p.escalaId === sexta.id)) continue;
 
@@ -1619,6 +1629,7 @@ function sincronizarTudo(path) {
     await passo('eventos',            () => eventos.sincronizarDeRemoto(path));
     await passo('indisponíveis',      () => indisponiveis.sincronizarDeRemoto());
     await passo('mudanças da banda',  () => alteracoesBanda.sincronizarDeRemoto());
+    await passo('agenda da igreja',   () => agendaIgreja.sincronizarDeRemoto());
     return true;
   })().finally(() => { _sincronizando = null; });
   return _sincronizando;
@@ -1681,6 +1692,34 @@ const alteracoesBanda = {
   },
 };
 
+/* ═══════════════════════════════════════════════════════════════════
+   ■ AGENDA DE CULTOS DA IGREJA
+   Guardada em config('agendaIgreja'); agenda.js lê com carregarAgenda().
+═══════════════════════════════════════════════════════════════════ */
+const agendaIgreja = {
+  async obter() {
+    return config.get('agendaIgreja');
+  },
+  async sincronizarDeRemoto() {
+    const { data, error } = await obterAgendaIgreja();
+    if (error || !data) return null;
+    await config.set('agendaIgreja', data);
+    return data;
+  },
+  /** Precisa de internet. @returns {{ok:boolean, erro?:string}} */
+  async salvar(cultos) {
+    let r;
+    try { r = await salvarAgendaIgreja(cultos); }
+    catch { return { ok: false, erro: 'Sem conexão. Tente de novo com internet.' }; }
+    if (r.error) {
+      const msg = r.error.message ?? '';
+      return { ok: false, erro: /^[A-ZÀ-Ú].*\.$/.test(msg) ? msg : 'Não foi possível salvar. Verifique a internet.' };
+    }
+    await config.set('agendaIgreja', r.data ?? cultos);
+    return { ok: true };
+  },
+};
+
 /** Tom de uma música numa escala (precisa de internet; espelha local). */
 async function definirTomNaEscala(escala, musicaId, tom) {
   if (!escala?.remotoId) return { ok: false, erro: 'Salve a escala com internet antes de mudar o tom.' };
@@ -1717,6 +1756,7 @@ export const DB = {
   apagarDadosLocais,
   indisponiveis,
   alteracoesBanda,
+  agendaIgreja,
   definirTomNaEscala,
   usuarios,
   musicas,

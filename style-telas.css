@@ -1246,3 +1246,17 @@ body:has(.nav-inferior:not([hidden])) .tela.tela-ativa {
 .alteracoes-banda-meta { font-size: var(--texto-sm); color: var(--cor-texto-secundario); }
 .alteracoes-banda-acoes { display: flex; gap: var(--esp-2); margin-top: var(--esp-3); flex-wrap: wrap; }
 @media print { .escala-indisp { display: none !important; } }
+
+/* Agenda de cultos da igreja (modal "Dias e horários") */
+.escalas-barra-acoes { display: flex; gap: var(--esp-2); flex-wrap: wrap; justify-content: flex-end; }
+.agenda-config-lista { list-style: none; margin: var(--esp-3) 0; padding: 0; display: grid; gap: var(--esp-3); }
+.agenda-linha { display: grid; gap: var(--esp-2); padding: var(--esp-3); border: 1px solid var(--cor-borda-sutil); border-radius: var(--raio-lg); }
+.agenda-linha-topo { display: flex; align-items: center; gap: var(--esp-2); flex-wrap: wrap; }
+.agenda-linha-ativo { display: inline-flex; align-items: center; gap: var(--esp-1); font-weight: 600; }
+.agenda-linha-papel { font-size: var(--texto-sm); color: var(--cor-texto-secundario); flex: 1; }
+.agenda-linha-topo .ag-remover { margin-left: auto; color: var(--cor-erro); }
+.agenda-linha-quando { display: grid; grid-template-columns: 1fr 9.5rem; gap: var(--esp-2); }
+.agenda-linha:has(.ag-ativo:not(:checked)) .ag-titulo,
+.agenda-linha:has(.ag-ativo:not(:checked)) .agenda-linha-quando { opacity: .5; }
+#modal-agenda .modal-rodape { display: flex; gap: var(--esp-2); flex-wrap: wrap; align-items: center; margin-top: var(--esp-4); }
+#modal-agenda .modal-rodape #btn-agenda-padrao { margin-right: auto; }

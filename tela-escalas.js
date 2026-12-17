@@ -132,10 +132,16 @@ function htmlFiltros(podeGer) {
         ${botoes}
       </div>
       ${podeGer ? `
-        <button class="btn-acao-pequeno" id="btn-nova-escala-avulsa"
-          type="button" aria-label="Criar escala avulsa">
-          ${IC.mais} Nova
-        </button>
+        <span class="escalas-barra-acoes">
+          <button class="btn-acao-pequeno" id="btn-agenda-igreja"
+            type="button" aria-label="Dias e horários dos cultos desta igreja">
+            Dias e horários
+          </button>
+          <button class="btn-acao-pequeno" id="btn-nova-escala-avulsa"
+            type="button" aria-label="Criar escala avulsa">
+            ${IC.mais} Nova
+          </button>
+        </span>
       ` : ''}
     </div>
   `;
@@ -144,7 +150,7 @@ function htmlFiltros(podeGer) {
 function htmlItemEscala(item, podeGer, isoHoje) {
   const temEscala   = item.escalaId !== null;
   const badgeCls    = BADGE_CLS[item.tipo] ?? 'badge-culto';
-  const labelTipo   = LABEL_TIPO[item.tipoCulto] ?? LABEL_TIPO[item.tipo] ?? item.tipo;
+  const labelTipo   = item.tipoCulto ? Agenda.rotuloCulto(item.tipoCulto) : (LABEL_TIPO[item.tipo] ?? item.tipo);
   const ehHoje      = item.dataISO === isoHoje;
   const ehPassado   = item.dataISO < isoHoje;
   const qtdMusicas  = item.musicaIds?.length ?? 0;
@@ -229,14 +235,7 @@ function htmlAvisoRepeticao(conflitos) {
 
 function htmlFormEscalaAvulsa() {
   const hoje = Agenda.paraISO(new Date());
-  const TIPOS_CULTO = [
-    { valor: 'sabado-manha',  label: 'Culto de Sábado (manhã)' },
-    { valor: 'domingo-noite', label: 'Culto de Domingo (noite)' },
-    { valor: 'quarta-noite',  label: 'Culto de Quarta (noite)' },
-    { valor: 'ensaio-sexta',  label: 'Ensaio Oficial (Sexta)' },
-    { valor: 'ensaio-extra',  label: 'Ensaio Extra' },
-    { valor: 'evento-especial', label: 'Evento Especial' },
-  ];
+  const TIPOS_CULTO = Agenda.opcoesCulto();
 
   return `
     <div class="modal-overlay" id="modal-escala" role="dialog"
@@ -254,7 +253,7 @@ function htmlFormEscalaAvulsa() {
             <label class="campo-label" for="fes-tipo">Tipo de culto *</label>
             <select id="fes-tipo" name="tipoCulto" class="cifra-tom-select">
               ${TIPOS_CULTO.map(t =>
-                `<option value="${t.valor}">${t.label}</option>`
+                `<option value="${esc(t.valor)}">${esc(t.label)}</option>`
               ).join('')}
             </select>
           </div>
@@ -323,7 +322,7 @@ async function renderizar() {
         id:             `db-${e.id}`,
         tipo:           e.tipo,
         tipoCulto:      e.tipoCulto,
-        titulo:         e.titulo || LABEL_TIPO[e.tipoCulto] || e.tipo,
+        titulo:         e.titulo || Agenda.rotuloCulto(e.tipoCulto),
         dataISO:        e.dataISO,
         hora:           e.horaInicio ?? '—',
         diaSemanaLabel: Agenda.NOMES_DIA[Agenda.deISO(e.dataISO).getDay()],
@@ -414,6 +413,116 @@ function _vincularEventos(tela, podeGer) {
   // Nova escala avulsa
   tela.querySelector('#btn-nova-escala-avulsa')
     ?.addEventListener('click', () => _abrirModalEscala(tela));
+
+  // Agenda de cultos desta igreja
+  tela.querySelector('#btn-agenda-igreja')
+    ?.addEventListener('click', () => _abrirModalAgenda(tela));
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   ■ AGENDA DA IGREJA (dias e horários próprios)
+═══════════════════════════════════════════════════════════════════ */
+const PADRAO_FIXO = new Set(['sabado-manha', 'ensaio-sexta', 'domingo-noite', 'quarta-noite']);
+
+function _htmlLinhaAgenda(d) {
+  const ehExtra = !PADRAO_FIXO.has(d.tipoCulto);
+  const dias = Agenda.NOMES_DIA.map((n, i) =>
+    `<option value="${i}"${i === Number(d.diaSemana) ? ' selected' : ''}>${n}</option>`).join('');
+  const papel = d.tipoCulto === 'ensaio-sexta'
+    ? '<span class="agenda-linha-papel">Ensaio da equipe do culto principal</span>'
+    : d.tipoCulto === 'sabado-manha'
+      ? '<span class="agenda-linha-papel">Culto principal (tem ensaio)</span>'
+      : '';
+  return `
+    <li class="agenda-linha" data-tipo-culto="${esc(d.tipoCulto)}">
+      <div class="agenda-linha-topo">
+        <label class="agenda-linha-ativo">
+          <input type="checkbox" class="ag-ativo" ${d.ativo !== false ? 'checked' : ''} />
+          <span>Acontece</span>
+        </label>
+        ${papel}
+        ${ehExtra ? `<button type="button" class="btn-link ag-remover">Remover</button>` : ''}
+      </div>
+      <input type="text" class="campo-input ag-titulo" maxlength="60" value="${esc(d.titulo)}" aria-label="Nome do culto" />
+      <div class="agenda-linha-quando">
+        <select class="cifra-tom-select ag-dia" aria-label="Dia da semana">${dias}</select>
+        <input type="time" class="campo-input ag-hora" value="${esc(d.hora)}" aria-label="Horário" />
+      </div>
+    </li>`;
+}
+
+function _abrirModalAgenda(tela) {
+  document.getElementById('modal-agenda')?.remove();
+  const agenda = Agenda.agendaAtual();
+  tela.insertAdjacentHTML('beforeend', `
+    <div class="modal-overlay" id="modal-agenda" role="dialog" aria-modal="true" aria-labelledby="modal-agenda-titulo">
+      <div class="modal-caixa">
+        <div class="modal-cabecalho">
+          <h2 id="modal-agenda-titulo">Dias e horários dos cultos</h2>
+          <button class="btn-icone" id="btn-fechar-agenda" type="button" aria-label="Fechar">${IC.fechar}</button>
+        </div>
+        <p class="campo-dica">Vale só para esta igreja. As escalas já criadas não mudam de data.</p>
+        <ul class="agenda-config-lista" id="agenda-config-lista">
+          ${agenda.map(_htmlLinhaAgenda).join('')}
+        </ul>
+        <button type="button" class="btn-acao-pequeno" id="btn-agenda-adicionar">${IC.mais} Culto semanal</button>
+        <p id="agenda-erro" class="campo-erro" hidden role="alert"></p>
+        <div class="modal-rodape">
+          <button type="button" class="btn-link" id="btn-agenda-padrao">Voltar ao padrão</button>
+          <button type="button" class="btn-secundario" id="btn-cancelar-agenda">Cancelar</button>
+          <button type="button" class="btn-primario" id="btn-salvar-agenda">Salvar</button>
+        </div>
+      </div>
+    </div>`);
+
+  const modal = document.getElementById('modal-agenda');
+  const lista = document.getElementById('agenda-config-lista');
+  const erro  = document.getElementById('agenda-erro');
+  const fechar = () => modal.remove();
+  document.getElementById('btn-fechar-agenda')?.addEventListener('click', fechar);
+  document.getElementById('btn-cancelar-agenda')?.addEventListener('click', fechar);
+  modal.addEventListener('click', ev => { if (ev.target === modal) fechar(); });
+
+  lista.addEventListener('click', ev => {
+    if (ev.target.closest('.ag-remover')) ev.target.closest('.agenda-linha')?.remove();
+  });
+
+  document.getElementById('btn-agenda-adicionar')?.addEventListener('click', () => {
+    const usados = new Set([...lista.querySelectorAll('.agenda-linha')].map(li => li.dataset.tipoCulto));
+    let n = 1; while (usados.has(`semanal-${n}`)) n++;
+    if ([...usados].filter(t => t.startsWith('semanal-')).length >= 6) {
+      erro.textContent = 'No máximo 6 cultos semanais extras.'; erro.hidden = false; return;
+    }
+    lista.insertAdjacentHTML('beforeend', _htmlLinhaAgenda({
+      tipoCulto: `semanal-${n}`, titulo: 'Culto Jovem', diaSemana: 6, hora: '17:00', ativo: true,
+    }));
+    lista.lastElementChild?.querySelector('.ag-titulo')?.focus();
+  });
+
+  document.getElementById('btn-agenda-padrao')?.addEventListener('click', () => {
+    lista.innerHTML = Agenda.agendaPadrao().map(_htmlLinhaAgenda).join('');
+  });
+
+  document.getElementById('btn-salvar-agenda')?.addEventListener('click', async (ev) => {
+    const btn = ev.currentTarget;
+    const cultos = [...lista.querySelectorAll('.agenda-linha')].map(li => ({
+      tipoCulto: li.dataset.tipoCulto,
+      titulo:    li.querySelector('.ag-titulo').value.trim(),
+      diaSemana: Number(li.querySelector('.ag-dia').value),
+      hora:      li.querySelector('.ag-hora').value,
+      ativo:     li.querySelector('.ag-ativo').checked,
+    }));
+    if (cultos.some(c => !c.titulo)) { erro.textContent = 'Dê um nome para cada culto.'; erro.hidden = false; return; }
+    if (cultos.some(c => !/^\d{2}:\d{2}$/.test(c.hora))) { erro.textContent = 'Preencha o horário de cada culto.'; erro.hidden = false; return; }
+    btn.disabled = true;
+    const r = await DB.agendaIgreja.salvar(cultos);
+    btn.disabled = false;
+    if (!r.ok) { erro.textContent = r.erro; erro.hidden = false; return; }
+    await Agenda.carregarAgenda();
+    fechar();
+    window.__7tomToast?.exibir('Agenda da igreja salva.', 'sucesso');
+    renderizar();
+  });
 }
 
 /**
@@ -432,7 +541,7 @@ async function _criarEscalaRapida(item) {
       tipoCulto:   item.tipoCulto,
       titulo:      item.titulo,
       dataISO:     item.dataISO,
-      horaInicio:  item.hora ?? HORAS_PADRAO[item.tipoCulto] ?? '09:00',
+      horaInicio:  item.hora ?? Agenda.horaDoCulto(item.tipoCulto) ?? HORAS_PADRAO[item.tipoCulto] ?? '09:00',
       musicaIds:   [],
       observacoes: '',
     }, Auth.usuario?.path);
@@ -469,6 +578,7 @@ function _abrirModalEscala(tela) {
 
     const tipoCulto = fd.get('tipoCulto');
     const titulo    = (fd.get('titulo') ?? '').trim()
+      || Agenda.rotuloCulto(tipoCulto)
       || TITULO_PADRAO[tipoCulto]
       || 'Nova Escala';
 

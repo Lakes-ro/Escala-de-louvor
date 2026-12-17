@@ -76,7 +76,7 @@ function _normalizar(s) {
 }
 
 function htmlCabecalho(escala, itemAgenda, podeGerenciar) {
-  const label   = LABEL_TIPO[escala.tipoCulto] ?? escala.tipo;
+  const label   = Agenda.rotuloCulto(escala.tipoCulto);
   const dataBR  = itemAgenda?.dataExibicao ?? Agenda.formatarDataExibicao(escala.dataISO);
   const hora    = escala.horaInicio ?? itemAgenda?.hora ?? '';
 
@@ -117,16 +117,9 @@ function htmlCabecalho(escala, itemAgenda, podeGerenciar) {
  * @param {Object} escala
  */
 function htmlModalEditarEscala(escala) {
-  const TIPOS_CULTO = [
-    { valor: 'sabado-manha',   label: 'Culto de Sábado (manhã)' },
-    { valor: 'domingo-noite',  label: 'Culto de Domingo (noite)' },
-    { valor: 'quarta-noite',   label: 'Culto de Quarta (noite)' },
-    { valor: 'ensaio-sexta',   label: 'Ensaio Oficial (Sexta)' },
-    { valor: 'ensaio-extra',   label: 'Ensaio Extra' },
-    { valor: 'evento-especial', label: 'Evento Especial' },
-  ];
+  const TIPOS_CULTO = Agenda.opcoesCulto(escala.tipoCulto);
   const opcoes = TIPOS_CULTO.map(t =>
-    `<option value="${t.valor}"${t.valor === escala.tipoCulto ? ' selected' : ''}>${t.label}</option>`
+    `<option value="${esc(t.valor)}"${t.valor === escala.tipoCulto ? ' selected' : ''}>${esc(t.label)}</option>`
   ).join('');
 
   return `
@@ -781,7 +774,7 @@ function _vincularSelecaoMembro(escopo, listaUsuarios, modal, tela, escalaId, fe
 /** Monta o texto da escala e abre o WhatsApp para a pessoa escolher o grupo. */
 async function _compartilharWhatsApp(escala) {
   const atual    = (await DB.escalas.buscarPorId(escala.id)) ?? escala;
-  const label    = LABEL_TIPO[atual.tipoCulto] ?? 'Escala';
+  const label    = Agenda.rotuloCulto(atual.tipoCulto);
   const musicas  = (await Promise.all((atual.musicaIds ?? []).map(id => DB.musicas.buscarPorId(id)))).filter(Boolean);
   const alocs    = await DB.alocacoes.buscarPorEscala(atual.id);
   const usuarios = await DB.usuarios.listarTodos();
@@ -802,7 +795,7 @@ async function _compartilharWhatsApp(escala) {
     linhas.push('', '*Equipe*');
     alocs.forEach(a => linhas.push(`• ${nomeDe(a.cpf)}${a.instrumento ? ' — ' + a.instrumento : ''}`));
   }
-  if (atual.tipoCulto === 'sabado-manha') linhas.push('', 'Quem está no sábado participa do ensaio de sexta.');
+  if (atual.tipoCulto === 'sabado-manha') linhas.push('', `Quem está nesta escala participa do ${Agenda.rotuloCulto('ensaio-sexta')}.`);
   if (atual.observacoes) linhas.push('', atual.observacoes);
   linhas.push('', 'Cifras no app 7° Tom.');
 

@@ -94,7 +94,7 @@ function primeiroNome(nomeCompleto = '') {
  * @returns {string}
  */
 function badgeTipo(tipo, tipoCulto) {
-  const label = LABEL_TIPO[tipoCulto] ?? LABEL_TIPO[tipo] ?? tipo;
+  const label = tipoCulto ? Agenda.rotuloCulto(tipoCulto) : (LABEL_TIPO[tipo] ?? tipo);
   const cls   = tipo === 'culto'
     ? 'badge-culto'
     : tipo === 'ensaio-oficial'
@@ -271,7 +271,7 @@ function htmlMinhasEscalas(itens) {
           <span class="badge">${esc(instrumento || 'Equipe')}</span>
         </div>
         <p class="dash-proximo-titulo">${esc(escala.titulo || 'Culto')}</p>
-        ${herdada ? '<p class="minha-escala-vazio">Ensaio do culto de sábado em que você está escalado.</p>' : repertorio}
+        ${herdada ? '<p class="minha-escala-vazio">Ensaio do culto em que você está escalado.</p>' : repertorio}
         <button class="btn-link dash-proximo-acao" data-navegar="escala"
           data-params='${esc(JSON.stringify({ id: String(escala.id) }))}' type="button">
           Ver escala ${ICONES.seta}

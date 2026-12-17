@@ -23,6 +23,7 @@ import { TelaAcessos }   from './tela-acessos.js';
 import { TelaChamados }  from './tela-chamados.js';
 import { TelaEventos }   from './tela-eventos.js';
 import { TelaPerfil }    from './tela-perfil.js';
+import { Agenda }        from './agenda.js';
 
 const CONFIG = Object.freeze({
   CHAVE_TEMA:    '7tom:tema',
@@ -332,6 +333,7 @@ const ModuloSync = (() => {
     if (!forcar && Date.now() - ultimo < INTERVALO_MIN_MS) return;
     ultimo = Date.now();
     const ok = await DB.sincronizarTudo(usuario.path);
+    if (ok) await Agenda.carregarAgenda();
     if (ok) document.dispatchEvent(new CustomEvent('7tom:dados-atualizados'));
   }
 
@@ -445,6 +447,9 @@ async function inicializar() {
     });
 
   const usuarioLogado = Auth.init();
+
+  // Dias e horários dos cultos desta igreja (guardados no aparelho).
+  await Agenda.carregarAgenda();
 
   TelaDashboard.init();
   TelaEscalas.init();

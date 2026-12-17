@@ -48,10 +48,12 @@ const DIA = Object.freeze({
 });
 
 /**
- * Definição dos cultos e ensaios fixos.
- * @type {Array<{ tipoCulto: string, diaSemana: number, hora: string, titulo: string, tipo: string }>}
+ * Agenda PADRÃO dos cultos e do ensaio (vale quando a igreja não configurou a sua).
+ * Cada igreja pode mudar dia, horário e nome, desligar um culto e criar
+ * cultos semanais extras (tipoCulto 'semanal-N'). Ver carregarAgenda().
+ * @type {Array<{ tipoCulto: string, diaSemana: number, hora: string, titulo: string, tipo: string, ativo?: boolean }>}
  */
-const AGENDA_FIXA = Object.freeze([
+const AGENDA_PADRAO = Object.freeze([
   {
     tipo:      'culto',
     tipoCulto: 'sabado-manha',
@@ -64,7 +66,7 @@ const AGENDA_FIXA = Object.freeze([
     tipoCulto: 'ensaio-sexta',
     diaSemana: DIA.SEXTA,
     hora:      '19:30',
-    titulo:    'Ensaio Oficial (Sexta)',
+    titulo:    'Ensaio Oficial',
   },
   {
     tipo:      'culto',
@@ -197,8 +199,8 @@ function gerarAgendaFixa(dataInicio, dataFim) {
   const fim    = deISO(dataFim);
   const itens  = [];
 
-  // Para cada definição fixa, gera todas as ocorrências no período
-  AGENDA_FIXA.forEach(def => {
+  // Para cada culto ligado na agenda da igreja, gera todas as ocorrências no período
+  _agenda.filter(def => def.ativo !== false).forEach(def => {
     let cursor = new Date(inicio);
     const diaAtual = cursor.getDay();
     const diff     = ((def.diaSemana - diaAtual) + 7) % 7;
@@ -331,7 +333,7 @@ async function enriquecerComBanco(itens) {
 function sabadoDaMesmaSemana(itemSexta, todosItens) {
   const sexta  = deISO(itemSexta.dataISO);
   const sabado = new Date(sexta);
-  sabado.setDate(sabado.getDate() + 1); // sexta + 1 = sábado
+  sabado.setDate(sabado.getDate() + diasEnsaioAteCulto()); // ensaio → culto principal
   const isoSabado = paraISO(sabado);
 
   return todosItens.find(
@@ -516,9 +518,102 @@ async function agendaCompleta(dataInicio, dataFim) {
 
 
 /* ═══════════════════════════════════════════════════════════════════
+   ■ AGENDA DA IGREJA (dias e horários próprios)
+═══════════════════════════════════════════════════════════════════ */
+
+/** Agenda em uso (padrão até carregarAgenda() ler a da igreja). */
+let _agenda = AGENDA_PADRAO.map(d => ({ ...d, ativo: true }));
+
+/** Confere e completa uma lista vinda do banco; volta ao padrão se vier quebrada. */
+function _normalizarAgenda(lista) {
+  if (!Array.isArray(lista) || !lista.length) return AGENDA_PADRAO.map(d => ({ ...d, ativo: true }));
+  const validos = lista.filter(d =>
+    d && typeof d.tipoCulto === 'string'
+    && Number.isInteger(Number(d.diaSemana)) && Number(d.diaSemana) >= 0 && Number(d.diaSemana) <= 6
+    && /^\d{2}:\d{2}$/.test(d.hora ?? ''));
+  const porTipo = new Map(validos.map(d => [d.tipoCulto, {
+    tipo:      d.tipoCulto === 'ensaio-sexta' ? 'ensaio-oficial' : 'culto',
+    tipoCulto: d.tipoCulto,
+    diaSemana: Number(d.diaSemana),
+    hora:      d.hora,
+    titulo:    String(d.titulo || '').trim() || 'Culto',
+    ativo:     d.ativo !== false,
+  }]));
+  // Os cultos padrão sempre existem (desligados se a igreja não os usa).
+  AGENDA_PADRAO.forEach(p => { if (!porTipo.has(p.tipoCulto)) porTipo.set(p.tipoCulto, { ...p, ativo: true }); });
+  return [...porTipo.values()];
+}
+
+/** Lê a agenda da igreja guardada no aparelho (vem do banco na sincronização). */
+async function carregarAgenda() {
+  try {
+    const salva = await DB.config.get('agendaIgreja');
+    _agenda = _normalizarAgenda(salva);
+  } catch {
+    _agenda = _normalizarAgenda(null);
+  }
+  return agendaAtual();
+}
+
+/** Cópia da agenda em uso (inclui cultos desligados). */
+function agendaAtual() {
+  return _agenda.map(d => ({ ...d }));
+}
+
+/** Padrão do 7° Tom, para o botão "voltar ao padrão". */
+function agendaPadrao() {
+  return AGENDA_PADRAO.map(d => ({ ...d, ativo: true }));
+}
+
+/** Dias entre o ensaio oficial e o culto principal (padrão: sexta → sábado = 1). */
+function diasEnsaioAteCulto() {
+  const ensaio = _agenda.find(d => d.tipoCulto === 'ensaio-sexta');
+  const culto  = _agenda.find(d => d.tipoCulto === 'sabado-manha');
+  if (!ensaio || !culto) return 1;
+  return ((culto.diaSemana - ensaio.diaSemana + 7) % 7) || 7;
+}
+
+const ROTULOS_AVULSOS = Object.freeze({
+  'ensaio-extra':    'Ensaio Extra',
+  'evento-especial': 'Evento Especial',
+});
+
+/** Nome de um tipo de culto na agenda desta igreja. */
+function rotuloCulto(tipoCulto) {
+  return _agenda.find(d => d.tipoCulto === tipoCulto)?.titulo
+    ?? ROTULOS_AVULSOS[tipoCulto]
+    ?? 'Culto';
+}
+
+/** Horário padrão de um tipo de culto nesta igreja. */
+function horaDoCulto(tipoCulto) {
+  return _agenda.find(d => d.tipoCulto === tipoCulto)?.hora ?? '';
+}
+
+/** Opções para os seletores de tipo de escala: cultos ligados + avulsos. */
+function opcoesCulto(incluir = null) {
+  const lista = _agenda
+    .filter(d => d.ativo !== false || d.tipoCulto === incluir)
+    .map(d => ({ valor: d.tipoCulto, label: `${d.titulo} (${NOMES_DIA[d.diaSemana]} ${d.hora})` }));
+  return [...lista,
+    { valor: 'ensaio-extra',    label: ROTULOS_AVULSOS['ensaio-extra'] },
+    { valor: 'evento-especial', label: ROTULOS_AVULSOS['evento-especial'] }];
+}
+
+
+/* ═══════════════════════════════════════════════════════════════════
    ■ EXPORTAÇÃO
 ═══════════════════════════════════════════════════════════════════ */
 export const Agenda = {
+  // Agenda da igreja
+  carregarAgenda,
+  agendaAtual,
+  agendaPadrao,
+  diasEnsaioAteCulto,
+  rotuloCulto,
+  horaDoCulto,
+  opcoesCulto,
+
   // Agenda fixa
   gerarAgendaFixa,
   agendaDaSemana,

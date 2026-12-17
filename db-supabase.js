@@ -401,6 +401,20 @@ export async function listarAlteracoesBanda() {
   return _ok(r.data?.alteracoesBanda ?? []);
 }
 
+/** Agenda de cultos da igreja de quem entrou (dias, horários, nomes). */
+export async function obterAgendaIgreja() {
+  const r = await _sincronizar();
+  if (r.error) return r;
+  return _ok(Array.isArray(r.data?.agenda) ? r.data.agenda : null);
+}
+
+/** Salva a agenda de cultos da igreja (Diretor/Associado). */
+export async function salvarAgendaIgreja(cultos) {
+  const r = await _api('api_definir_agenda', { token_input: _token, cultos_input: cultos });
+  if (!r.error) _invalidarLeitura();
+  return r;
+}
+
 /* ── Chamados de suporte (líderes abrem, administrador responde) ───── */
 export const listarChamados = () => _api('api_chamados', { token_input: _token });
 export const abrirChamado = (categoria, assunto, texto) => _api('api_chamado_abrir', {
