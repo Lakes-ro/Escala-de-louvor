@@ -27,6 +27,7 @@ const ID_TELA = 'tela-escala';
 const IC = Object.freeze({
   musica:   `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>`,
   usuario:  `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>`,
+  subir:    `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><polyline points="18 15 12 9 6 15"/></svg>`,
   seta:     `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>`,
   voltar:   `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>`,
   mais:     `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>`,
@@ -297,6 +298,15 @@ function htmlItemMusica(musica, idx, podeGerenciar, idEscala, tons = {}) {
           aria-label="Ver cifra de ${esc(musica.titulo)}">
           Cifra ${IC.seta}
         </button>
+        ${podeGerenciar && idx > 0 ? `
+          <button class="btn-icone escala-btn-subir-musica"
+            type="button"
+            data-escala-id="${idEscala}"
+            data-musica-id="${musica.id}"
+            aria-label="Tocar ${esc(musica.titulo)} antes" title="Subir na ordem">
+            ${IC.subir}
+          </button>
+        ` : ''}
         ${podeGerenciar ? `
           <button class="btn-icone btn-icone-perigoso escala-btn-remover-musica"
             type="button"
@@ -388,6 +398,24 @@ function htmlSecaoEquipe(alocacoes, usuarios, podeGerenciar, idEscala) {
       ${lista}
     </section>
   `;
+}
+
+/** Quem marcou que não pode tocar na data (para quem monta ou conduz a escala). */
+function htmlIndisponiveis(indisp, usuarios) {
+  if (!indisp.size) return '';
+  const itens = [...indisp.entries()].map(([cpf, motivo]) => {
+    const u = usuarios.find(x => x.cpf === cpf);
+    if (!u) return '';
+    return `<li>${esc(u.nome)}${motivo ? ` <span class="escala-indisp-motivo">(${esc(motivo)})</span>` : ''}</li>`;
+  }).filter(Boolean);
+  if (!itens.length) return '';
+  return `
+    <section class="escala-secao escala-indisp" aria-labelledby="titulo-indisp">
+      <h2 id="titulo-indisp" class="escala-secao-titulo">Não podem tocar nesta data
+        <span class="escala-secao-contagem">${itens.length}</span>
+      </h2>
+      <ul class="escala-indisp-lista">${itens.join('')}</ul>
+    </section>`;
 }
 
 function htmlObservacoes(obs, podeGerenciar, idEscala) {
@@ -840,14 +868,19 @@ async function renderizar(params = {}) {
       : [];
 
     const podeGer = Auth.podeGerenciar();
+    // Líder de banda conduz (tom, músicas, observações) só nas escalas em que está.
+    const podeConduzir = podeGer
+      || (Auth.ehLiderBanda() && alocacoesRaw.some(a => a.cpf === Auth.usuario?.cpf));
+    const indisp = podeConduzir ? await _indisponiveisNaData(escala.dataISO) : new Map();
 
     const html = `
       <div class="inner-page escala-inner">
         ${htmlCabecalho(escala, null, podeGer)}
         ${htmlAlertas(alertas)}
-        ${htmlSecaoMusicas(musicasValidas, podeGer, escalaId, escala.tons)}
+        ${htmlSecaoMusicas(musicasValidas, podeConduzir, escalaId, escala.tons)}
         ${htmlSecaoEquipe(alocacoesRaw, usuarios, podeGer, escalaId)}
-        ${htmlObservacoes(escala.observacoes, podeGer, escalaId)}
+        ${podeConduzir ? htmlIndisponiveis(indisp, usuarios) : ''}
+        ${htmlObservacoes(escala.observacoes, podeConduzir, escalaId)}
       </div>
     `;
 
@@ -916,6 +949,25 @@ function _vincularEventos(tela, escala) {
       const resultado = await DB.escalas.salvarRemoto(escala, Auth.usuario?.path);
       if (!resultado.ok) {
         window.__7tomToast?.exibir('Sem conexão — removido localmente, será sincronizado depois.', 'aviso');
+      }
+      renderizar({ id: String(escId) });
+    });
+  });
+
+  tela.querySelectorAll('.escala-btn-subir-musica').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const escId = Number(btn.dataset.escalaId);
+      const musId = Number(btn.dataset.musicaId);
+      const atual = await DB.escalas.buscarPorId(escId);
+      if (!atual) return;
+      const ids = [...(atual.musicaIds ?? [])];
+      const i = ids.indexOf(musId);
+      if (i <= 0) return;
+      [ids[i - 1], ids[i]] = [ids[i], ids[i - 1]];
+      atual.musicaIds = ids;
+      const resultado = await DB.escalas.salvarRemoto(atual, Auth.usuario?.path);
+      if (!resultado.ok) {
+        window.__7tomToast?.exibir('Sem conexão — ordem salva no aparelho, será sincronizada depois.', 'aviso');
       }
       renderizar({ id: String(escId) });
     });

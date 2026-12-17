@@ -1234,3 +1234,15 @@ body:has(.nav-inferior:not([hidden])) .tela.tela-ativa {
 .escala-cabecalho { gap: var(--esp-1); }
 .escala-cabecalho .escala-cab-info { min-width: 0; flex: 1; }
 .escala-cabecalho .escala-cab-titulo { white-space: normal; }
+
+/* Quem não pode tocar na data (visto por quem monta/conduz a escala) */
+.escala-indisp-lista { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--esp-1); }
+.escala-indisp-lista li { color: var(--cor-texto-principal); }
+.escala-indisp-motivo { color: var(--cor-texto-secundario); font-size: var(--texto-sm); }
+
+/* Mudanças feitas pelo Líder de banda (aviso ao Diretor/Associado) */
+.alteracoes-banda-lista { list-style: none; margin: var(--esp-2) 0 0; padding: 0; display: grid; gap: var(--esp-2); }
+.alteracoes-banda-item { display: grid; gap: 2px; }
+.alteracoes-banda-meta { font-size: var(--texto-sm); color: var(--cor-texto-secundario); }
+.alteracoes-banda-acoes { display: flex; gap: var(--esp-2); margin-top: var(--esp-3); flex-wrap: wrap; }
+@media print { .escala-indisp { display: none !important; } }

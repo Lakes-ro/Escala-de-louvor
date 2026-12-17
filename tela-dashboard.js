@@ -57,6 +57,7 @@ const LABEL_TIPO = Object.freeze({
 const SAUDACAO_PAPEL = Object.freeze({
   'diretor':   'Diretor de Louvor',
   'associado': 'Associado',
+  'lider_banda': 'Líder de banda',
   'musico':    'Músico',
   'convidado': 'Convidado',
 });
@@ -206,6 +207,47 @@ function htmlProximoEvento(proximo) {
  * todo voluntário: quando eu toco e o quê.
  * @param {Array<{escala:Object, instrumento:string, herdada:boolean, musicas:Object[]}>} itens
  */
+/** Aviso ao Diretor/Associado: o que os Líderes de banda mudaram nas escalas. */
+function htmlAlteracoesBanda(itens) {
+  if (!itens.length) return '';
+  const lista = itens.slice(0, 8).map(a => {
+    const quando = new Date(a.criadoEm);
+    const hora = isNaN(quando) ? '' : quando.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+    const link = a.idLocal != null
+      ? `<button class="btn-link" data-navegar="escala" data-params='${esc(JSON.stringify({ id: String(a.idLocal) }))}' type="button">Ver escala ${ICONES.seta}</button>`
+      : '';
+    return `
+      <li class="alteracoes-banda-item">
+        <span><strong>${esc(a.autor)}</strong> · ${esc(a.titulo)} (${esc(Agenda.formatarDataExibicao(a.dataISO))})</span>
+        <span>${esc(a.detalhe)}</span>
+        <span class="alteracoes-banda-meta">${esc(hora)} ${link}</span>
+      </li>`;
+  }).join('');
+  const mais = itens.length > 8 ? `<p class="alteracoes-banda-meta">e mais ${itens.length - 8}.</p>` : '';
+  return `
+    <section class="dash-secao" aria-labelledby="titulo-alteracoes-banda">
+      <h2 id="titulo-alteracoes-banda" class="dash-secao-titulo">Mudanças do líder de banda
+        <span class="escala-secao-contagem">${itens.length}</span>
+      </h2>
+      <div class="dash-card">
+        <ul class="alteracoes-banda-lista">${lista}</ul>
+        ${mais}
+        <div class="alteracoes-banda-acoes">
+          <button class="btn-acao-pequeno" id="btn-alteracoes-vistas" type="button">Ok, vi tudo</button>
+        </div>
+      </div>
+    </section>`;
+}
+
+async function _carregarAlteracoesBanda() {
+  if (!Auth.podeGerenciar()) return [];
+  const itens = await DB.alteracoesBanda.naoVistas().catch(() => []);
+  if (!itens.length) return [];
+  const escalas = await DB.escalas.listarPorPeriodo('2000-01-01', '2999-12-31').catch(() => []);
+  const porRemoto = new Map(escalas.filter(e => e.remotoId != null).map(e => [Number(e.remotoId), e.id]));
+  return itens.map(a => ({ ...a, idLocal: porRemoto.get(Number(a.escalaId)) ?? null }));
+}
+
 function htmlMinhasEscalas(itens) {
   if (!itens.length) {
     return `
@@ -423,7 +465,7 @@ async function renderizar() {
 
   try {
     // Carrega agenda da semana e próximo evento em paralelo
-    const [itensSemana, proximoItem, minhas] = await Promise.all([
+    const [itensSemana, proximoItem, minhas, alteracoes] = await Promise.all([
       (async () => {
         const itens = Agenda.agendaDaSemana();
         return Agenda.enriquecerComBanco(itens);
@@ -435,6 +477,7 @@ async function renderizar() {
         return enriched[0];
       })(),
       _carregarMinhasEscalas(usuario.cpf),
+      _carregarAlteracoesBanda(),
     ]);
 
     // Verifica repetições de músicas para alerta
@@ -447,6 +490,7 @@ async function renderizar() {
     const html = `
       <div class="dash-inner">
         ${htmlSaudacao(usuario)}
+        ${htmlAlteracoesBanda(alteracoes)}
         ${htmlMinhasEscalas(minhas)}
         ${htmlProximoEvento(proximoItem)}
         ${htmlAtalhos(Auth.podeGerenciar())}
@@ -458,6 +502,10 @@ async function renderizar() {
 
     // Registra listeners nos botões de navegação
     _vincularNavegacao(tela);
+    tela.querySelector('#btn-alteracoes-vistas')?.addEventListener('click', async () => {
+      await DB.alteracoesBanda.marcarVistas();
+      renderizar();
+    });
 
   } catch (erro) {
     console.error('[Dashboard 7° Tom] Erro ao renderizar:', erro);

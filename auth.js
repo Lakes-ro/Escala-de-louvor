@@ -411,13 +411,18 @@ function podeGerenciar() {
   return _sessaoAtual ? PAPEIS_GESTAO.has(_sessaoAtual.funcao_id ?? _sessaoAtual.papel) : false;
 }
 
+/** Líder de banda: conduz a banda nos cultos em que está escalado (tom, músicas, observações). */
+function ehLiderBanda() {
+  return (_sessaoAtual?.funcao_id ?? _sessaoAtual?.papel) === 'lider_banda';
+}
+
 function ehMesmoUsuario(cpf) { return _sessaoAtual?.cpf === cpf; }
 function ultimoCPF()         { return localStorage.getItem(CHAVE_ULTIMO_CPF); }
 
 export const Auth = {
   init, entrar, sair, concluirOnboarding, criarUsuario, excluirUsuario,
   definirStatusMembro, editarUsuario,
-  podeGerenciar, ehMesmoUsuario, ultimoCPF,
+  podeGerenciar, ehLiderBanda, ehMesmoUsuario, ultimoCPF,
   get usuario() { return _sessaoAtual ? { ..._sessaoAtual } : null; },
   get logado()  { return _sessaoAtual !== null; },
 };

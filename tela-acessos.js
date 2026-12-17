@@ -34,12 +34,13 @@ const PAPEL_LABEL = Object.freeze({
   root:      'Administrador',
   diretor:   'Diretor',
   associado: 'Associado',
+  lider_banda: 'Líder de banda',
   musico:    'Músico',
   convidado: 'Convidado',
 });
-const PAPEL_ORDEM = Object.freeze({ root: 0, diretor: 1, associado: 2, musico: 3, convidado: 4 });
+const PAPEL_ORDEM = Object.freeze({ root: 0, diretor: 1, associado: 2, lider_banda: 3, musico: 4, convidado: 5 });
 const PAPEL_COR   = Object.freeze({
-  root: 'badge-evento', diretor: 'badge-evento', associado: 'badge-ensaio', musico: 'badge-culto', convidado: '',
+  root: 'badge-evento', diretor: 'badge-evento', associado: 'badge-ensaio', lider_banda: 'badge-ensaio', musico: 'badge-culto', convidado: '',
 });
 
 /** Grupos do filtro do histórico. */
@@ -118,7 +119,7 @@ const DIAS_7 = 7 * 86400000;
 /** Mesma regra do banco: root gerencia todos; líderes só Músico/Convidado. */
 function podeGerenciar(m) {
   if (m.uid === Auth.usuario?.uid) return false;
-  return ehRoot() || m.papel === 'musico' || m.papel === 'convidado';
+  return ehRoot() || m.papel === 'musico' || m.papel === 'convidado' || m.papel === 'lider_banda';
 }
 
 /** Igrejas (paths) presentes na lista, para o filtro do administrador. */

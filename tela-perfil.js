@@ -42,6 +42,7 @@ const NOME_PAPEL = Object.freeze({
   lider:     'Líder',
   diretor:   'Diretor de Louvor',
   associado: 'Associado',
+  lider_banda: 'Líder de banda',
   musico:    'Músico',
   convidado: 'Convidado',
   root:      'Administrador',

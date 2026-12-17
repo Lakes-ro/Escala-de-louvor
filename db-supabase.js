@@ -394,6 +394,13 @@ export async function listarIndisponiveis() {
   return _ok((r.data?.indisponiveis ?? []).map(i => ({ cpf: _chaveDe(i.uid), dataISO: i.dataISO, motivo: i.motivo ?? '' })));
 }
 
+/** Mudanças que Líderes de banda fizeram nas escalas (só Diretor/Associado recebem). */
+export async function listarAlteracoesBanda() {
+  const r = await _sincronizar();
+  if (r.error) return r;
+  return _ok(r.data?.alteracoesBanda ?? []);
+}
+
 /* ── Chamados de suporte (líderes abrem, administrador responde) ───── */
 export const listarChamados = () => _api('api_chamados', { token_input: _token });
 export const abrirChamado = (categoria, assunto, texto) => _api('api_chamado_abrir', {

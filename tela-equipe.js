@@ -59,6 +59,7 @@ const IC = Object.freeze({
 
 const PAPEIS = Object.freeze([
   { valor: 'musico',    label: 'Músico' },
+  { valor: 'lider_banda', label: 'Líder de banda' },
   { valor: 'associado', label: 'Associado' },
   { valor: 'diretor',   label: 'Diretor' },
   { valor: 'convidado', label: 'Convidado' },
@@ -67,6 +68,7 @@ const PAPEIS = Object.freeze([
 const COR_PAPEL = Object.freeze({
   diretor:   'badge-evento',
   associado: 'badge-ensaio',
+  lider_banda: 'badge-ensaio',
   musico:    'badge-culto',
   convidado: '',
 });
@@ -123,7 +125,7 @@ function formatarPath(path) {
  * si mesmos. O banco aplica a mesma regra; aqui só escondemos o que não
  * pode ser feito.
  */
-const PAPEIS_BASE = new Set(['musico', 'convidado']);
+const PAPEIS_BASE = new Set(['lider_banda', 'musico', 'convidado']);
 
 function _podeGerenciarMembro(m) {
   if (_ehRootLogado()) return true;

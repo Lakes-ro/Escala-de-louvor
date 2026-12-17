@@ -85,7 +85,7 @@
 
 'use strict';
 
-import { supabase, listarIndisponiveis, definirIndisponibilidade, definirTomEscala } from './db-supabase.js';
+import { supabase, listarIndisponiveis, definirIndisponibilidade, definirTomEscala, listarAlteracoesBanda } from './db-supabase.js';
 
 /* ═══════════════════════════════════════════════════════════════════
    ■ CONFIGURAÇÃO DO BANCO
@@ -1618,6 +1618,7 @@ function sincronizarTudo(path) {
     await passo('escalas',            () => escalas.sincronizarDeRemoto(path));
     await passo('eventos',            () => eventos.sincronizarDeRemoto(path));
     await passo('indisponíveis',      () => indisponiveis.sincronizarDeRemoto());
+    await passo('mudanças da banda',  () => alteracoesBanda.sincronizarDeRemoto());
     return true;
   })().finally(() => { _sincronizando = null; });
   return _sincronizando;
@@ -1651,6 +1652,32 @@ const indisponiveis = {
     lista.sort((a, b) => a.dataISO.localeCompare(b.dataISO));
     await config.set('indisponiveis', lista);
     return { ok: true };
+  },
+};
+
+/* ═══════════════════════════════════════════════════════════════════
+   ■ MUDANÇAS DO LÍDER DE BANDA (aviso ao Diretor/Associado)
+   Lista em config('alteracoesBanda'); a última vista em config('alteracoesBandaVistas').
+═══════════════════════════════════════════════════════════════════ */
+const alteracoesBanda = {
+  async listar() {
+    return (await config.get('alteracoesBanda')) ?? [];
+  },
+  async sincronizarDeRemoto() {
+    const { data, error } = await listarAlteracoesBanda();
+    if (error) return null;
+    await config.set('alteracoesBanda', data);
+    return data;
+  },
+  /** Mudanças ainda não vistas, da mais nova para a mais antiga. */
+  async naoVistas() {
+    const ultima = Number((await config.get('alteracoesBandaVistas')) ?? 0);
+    return (await this.listar()).filter(a => Number(a.id) > ultima);
+  },
+  async marcarVistas() {
+    const lista = await this.listar();
+    const maior = lista.reduce((m, a) => Math.max(m, Number(a.id) || 0), 0);
+    await config.set('alteracoesBandaVistas', maior);
   },
 };
 
@@ -1689,6 +1716,7 @@ export const DB = {
   sincronizarTudo,
   apagarDadosLocais,
   indisponiveis,
+  alteracoesBanda,
   definirTomNaEscala,
   usuarios,
   musicas,

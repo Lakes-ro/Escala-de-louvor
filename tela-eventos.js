@@ -119,8 +119,8 @@ function htmlCardEvento(evento, minhaResposta, totalConfirmados, podeGer, respos
       ` : ''}
     `;
 
-  /* Lista de confirmados (só gestor vê lista completa) */
-  const listaConfirmados = podeGer && respostas.length
+  /* Lista de respostas (gestor e Líder de banda veem) */
+  const listaConfirmados = respostas.length
     ? `
       <details class="evento-detalhes-respostas">
         <summary class="evento-respostas-summary">
@@ -297,7 +297,7 @@ async function renderizar() {
     const mapaMinhas = new Map(minhasRespostasBrutos.map(r => [r.eventoId, r]));
 
     // Para cada evento, carrega respostas (total + lista para gestores)
-    const podeGer = Auth.podeGerenciar();
+    const podeGer = Auth.podeGerenciar() || Auth.ehLiderBanda();
     const dadosEventos = await Promise.all(eventos.map(async ev => {
       const todasRespostas = await DB.respostas.buscarPorEvento(ev.id);
       const confirmados    = todasRespostas.filter(r => r.status === 'confirmado').length;
