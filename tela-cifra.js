@@ -25,7 +25,11 @@ import { Auth }   from './auth.js';
 import { Router } from './router.js';
 import { DB }     from './db.js';
 import { Cifras } from './cifras.js';
-import { AnaliseAudio } from './analise-audio.js';
+// analise-audio.js é opcional: se o arquivo não estiver publicado, o resto da tela funciona normalmente.
+let AnaliseAudio = null;
+const _carregarAnalise = import('./analise-audio.js')
+  .then(m => (AnaliseAudio = m.AnaliseAudio ?? null))
+  .catch(() => null);
 
 const ID_TELA = 'tela-cifra';
 
@@ -327,7 +331,7 @@ function _abrirEditorAcordes(tela, musica, mapa) {
       }
     });
 
-    const grade = AnaliseAudio.gerarTextoCifra(mapa);
+    const grade = AnaliseAudio?.gerarTextoCifra(mapa) ?? (mapa.cifra_gerada ?? '');
     let cifra   = musica.cifra ?? '';
     const antiga = mapa.cifra_gerada ?? '';
 
@@ -384,7 +388,7 @@ async function renderizar(params = {}) {
     let mapa = null;
     try { mapa = await DB.config.get(`mapa-acordes:${musica.id}`); } catch { /* sem mapa */ }
 
-    const cifraTexto  = musica.cifra || (mapa ? AnaliseAudio.gerarTextoCifra(mapa) : '');
+    const cifraTexto  = musica.cifra || (mapa ? (AnaliseAudio?.gerarTextoCifra(mapa) ?? mapa.cifra_gerada ?? '') : '');
     const musicaExib  = { ...musica, cifra: cifraTexto };
     const tomInicial  = musica.tom || mapa?.analise?.tom_detectado || Cifras.detectarTom(cifraTexto) || 'C';
     const nomeTom     = Cifras.NOME_TOM[tomInicial] ?? tomInicial;

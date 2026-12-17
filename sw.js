@@ -39,9 +39,6 @@ const SHELL_OBRIGATORIO = [
   './db-supabase.js',
   './agenda.js',
   './cifras.js',
-  './dropdown.js',
-  './analise-audio.js',
-  './analise-worker.js',
   './tela-dashboard.js',
   './tela-escalas.js',
   './tela-escala.js',
@@ -54,6 +51,9 @@ const SHELL_OBRIGATORIO = [
 
 /* Assets opcionais — falha não impede a instalação */
 const ASSETS_OPCIONAIS = [
+  './dropdown.js',
+  './analise-audio.js',
+  './analise-worker.js',
   './icon-192.png',
   './icon-512.png',
   './icon-maskable-192.png',

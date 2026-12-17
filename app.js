@@ -7,7 +7,9 @@
 
 'use strict';
 
-import './dropdown.js';   // substitui todo <select> nativo (que abre fora da tela no celular)
+// dropdown.js substitui todo <select> nativo (que abre fora da tela no celular).
+// É opcional: sem ele os <select> nativos continuam funcionando.
+import('./dropdown.js').catch(() => {});
 import { DB }            from './db.js';
 import { Auth }          from './auth.js';
 import { Router }        from './router.js';

@@ -48,7 +48,11 @@ import { Router }   from './router.js';
 import { DB }       from './db.js';
 import { Cifras }   from './cifras.js';
 import { supabase } from './db-supabase.js';
-import { AnaliseAudio } from './analise-audio.js';
+// analise-audio.js é opcional: se o arquivo não estiver publicado, o resto da tela funciona normalmente.
+let AnaliseAudio = null;
+const _carregarAnalise = import('./analise-audio.js')
+  .then(m => (AnaliseAudio = m.AnaliseAudio ?? null))
+  .catch(() => null);
 
 const ID_TELA = 'tela-musicas';
 
@@ -362,7 +366,7 @@ function _limparPlaceholders(texto) {
 }
 
 function _aplicarMapaNoFormulario(mapa) {
-  const grade = AnaliseAudio.gerarTextoCifra(mapa);
+  const grade = AnaliseAudio?.gerarTextoCifra(mapa) ?? '';
   mapa.cifra_gerada = grade;
 
   const campo = document.getElementById('fm-cifra');
@@ -407,6 +411,10 @@ async function _executarAnalise(buffer, meta) {
     // Guarda uma cópia: decodeAudioData consome o ArrayBuffer original.
     _ultimoAudio = { buffer: buffer.slice(0), meta };
 
+    if (!(await _carregarAnalise)) {
+      _statusAnalise('A análise automática de acordes ainda não está disponível. Você pode digitar a cifra manualmente.', null);
+      return;
+    }
     _statusAnalise('Analisando acordes…', 1);
     const mapa = await AnaliseAudio.analisar(buffer, {
       ...meta,
