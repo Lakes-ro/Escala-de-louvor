@@ -876,6 +876,16 @@
     border-color var(--transicao-media);
 }
 
+.musicas-album-titulo {
+  display: flex;
+  align-items: center;
+  gap: var(--esp-2);
+  margin: var(--esp-6) 0 var(--esp-3);
+  font-size: 1rem;
+  font-weight: 600;
+}
+.musicas-album-titulo:first-child { margin-top: 0; }
+
 .musica-card {
   padding: var(--esp-4) var(--esp-5);
   border-bottom: 1px solid var(--cor-borda-sutil);

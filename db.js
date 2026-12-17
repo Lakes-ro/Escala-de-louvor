@@ -560,7 +560,8 @@ const musicas = {
   },
   async listarTodas() {
     const todas = await listarViaCursor('musicas');
-    return todas.sort((a, b) => a.titulo.localeCompare(b.titulo, 'pt-BR'));
+    // numeric: "Hino 2" vem antes de "Hino 10" (hinários na ordem do número).
+    return todas.sort((a, b) => a.titulo.localeCompare(b.titulo, 'pt-BR', { numeric: true }));
   },
   async buscarPorTitulo(termo) {
     const todas = await this.listarTodas();

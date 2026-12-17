@@ -757,7 +757,35 @@ async function _buscarComFiltros(termo = '') {
   if (_estado.colecao) {
     musicas = musicas.filter(m => (m.colecao || '') === _estado.colecao);
   }
+  if (_estado.colecao === COLECAO_POR_ALBUM) musicas = _ordenarPorAlbum(musicas);
   return musicas;
+}
+
+/* ── CD Jovem por álbum ──────────────────────────────────────────────
+   Cada música do CD Jovem traz a tag "cdjovem:ANO:FAIXA" e o álbum no
+   campo autor ("CD Jovem 2015 - Eu Sou a Mensagem"). Na aba CD Jovem a
+   lista sai agrupada por álbum: do mais novo para o mais antigo, cada
+   um na ordem das faixas. Sem a tag, a música vai para o fim. */
+const COLECAO_POR_ALBUM = 'CD Jovem';
+
+function _chaveAlbum(m) {
+  const tag = (m.tags ?? []).find(t => /^cdjovem:\d{4}:\d+$/.test(t));
+  if (!tag) return { ano: 0, faixa: 0 };
+  const [, ano, faixa] = tag.split(':');
+  return { ano: Number(ano), faixa: Number(faixa) };
+}
+
+function _ordenarPorAlbum(musicas) {
+  return [...musicas].sort((a, b) => {
+    const ka = _chaveAlbum(a), kb = _chaveAlbum(b);
+    if (ka.ano !== kb.ano) return kb.ano - ka.ano;
+    if (ka.ano && ka.faixa !== kb.faixa) return ka.faixa - kb.faixa;
+    return a.titulo.localeCompare(b.titulo, 'pt-BR', { numeric: true });
+  });
+}
+
+function _nomeAlbum(m) {
+  return _chaveAlbum(m).ano ? (m.autor || 'CD Jovem') : 'Outras músicas do CD Jovem';
 }
 
 /* ═══════════════════════════════════════════════════════════════════
@@ -828,6 +856,21 @@ function _htmlLista(musicas) {
     return _estado.colecao
       ? `<p class="escala-vazio">Nenhuma música encontrada em "${esc(_estado.colecao)}".</p>`
       : `<p class="escala-vazio">Nenhuma música cadastrada ainda. Adicione a primeira!</p>`;
+  }
+  if (_estado.colecao === COLECAO_POR_ALBUM) {
+    // Agrupa em blocos por álbum, mantendo a ordem já calculada.
+    const grupos = [];
+    musicas.forEach(m => {
+      const nome = _nomeAlbum(m);
+      if (!grupos.length || grupos[grupos.length - 1].nome !== nome) grupos.push({ nome, itens: [] });
+      grupos[grupos.length - 1].itens.push(m);
+    });
+    return grupos.map(g => `
+      <h2 class="musicas-album-titulo">${esc(g.nome)}
+        <span class="escala-secao-contagem">${g.itens.length}</span></h2>
+      <ul class="musicas-lista" role="list" aria-label="${esc(g.nome)}">
+        ${g.itens.map(m => htmlCardMusica(m)).join('')}
+      </ul>`).join('');
   }
   return `<ul class="musicas-lista" role="list" aria-label="Lista de músicas">
     ${musicas.map(m => htmlCardMusica(m)).join('')}
