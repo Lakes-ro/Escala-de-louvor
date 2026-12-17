@@ -25,6 +25,7 @@ import { Auth }   from './auth.js';
 import { Router } from './router.js';
 import { DB }     from './db.js';
 import { Cifras } from './cifras.js';
+import { esc, urlSegura } from './seguranca.js';
 // analise-audio.js é opcional: se o arquivo não estiver publicado, o resto da tela funciona normalmente.
 let AnaliseAudio = null;
 const _carregarAnalise = import('./analise-audio.js')
@@ -108,7 +109,7 @@ function htmlControles(musica, tomAtual) {
   const sugestoes = Cifras.sugerirCapo(tomAtual);
   const capoHtml = sugestoes.length
     ? sugestoes.map(s =>
-        `<span class="cifra-capo-item">Capo ${s.casa} → tocar em <strong>${s.tocarEm}</strong></span>`
+        `<span class="cifra-capo-item">Capo ${s.casa} → tocar em <strong>${esc(s.tocarEm)}</strong></span>`
       ).join('')
     : '';
 
@@ -195,15 +196,15 @@ function htmlBannerAnalise(mapa) {
   return `
     <div class="cifra-analise-info" role="note">
       <span>Cifra extraída do áudio${editado}</span>
-      <span><strong>${a.bpm_global}</strong> BPM</span>
-      <span>Tom <strong>${a.tom_detectado}</strong></span>
-      <span>${a.compasso}</span>
+      <span><strong>${esc(a.bpm_global)}</strong> BPM</span>
+      <span>Tom <strong>${esc(a.tom_detectado)}</strong></span>
+      <span>${esc(a.compasso)}</span>
       <div class="cifra-analise-acoes">
         <button class="btn-acao-pequeno" id="btn-revisar-acordes" type="button">
           ${IC.editar} Revisar acordes
         </button>
       </div>
-      ${avisos.map(t => `<span class="cifra-analise-aviso">⚠ ${t}</span>`).join('')}
+      ${avisos.map(t => `<span class="cifra-analise-aviso">⚠ ${esc(t)}</span>`).join('')}
     </div>
   `;
 }
@@ -264,14 +265,14 @@ function _abrirEditorAcordes(tela, musica, mapa) {
   let secaoAtual = null;
   const itens = mapa.acordes.map((a, i) => {
     const cabec = a.secao !== secaoAtual
-      ? `<li class="acordes-editor-secao">${a.secao || 'Cifra'}</li>` : '';
+      ? `<li class="acordes-editor-secao">${esc(a.secao || 'Cifra')}</li>` : '';
     secaoAtual = a.secao;
     const baixa = a.confianca < 0.5;
     return `${cabec}
       <li class="acordes-editor-item ${baixa ? 'acordes-editor-item-baixa' : ''}">
-        <span class="acordes-editor-pos">Comp. ${Math.max(1, a.compasso)}.${a.batida}</span>
-        <input class="campo-input acordes-editor-input" data-i="${i}" data-original="${a.acorde}"
-          value="${a.acorde}" maxlength="12" autocomplete="off" spellcheck="false"
+        <span class="acordes-editor-pos">Comp. ${Math.max(1, Number(a.compasso) || 1)}.${esc(a.batida)}</span>
+        <input class="campo-input acordes-editor-input" data-i="${i}" data-original="${esc(a.acorde)}"
+          value="${esc(a.acorde)}" maxlength="12" autocomplete="off" spellcheck="false"
           aria-label="Acorde no compasso ${Math.max(1, a.compasso)}" />
         <span class="acordes-editor-tempo">${_mmss(a.inicio_ms)}</span>
         <span class="acordes-editor-conf">${Math.round(a.confianca * 100)}%</span>
@@ -392,6 +393,7 @@ async function renderizar(params = {}) {
     const musicaExib  = { ...musica, cifra: cifraTexto };
     const tomInicial  = musica.tom || mapa?.analise?.tom_detectado || Cifras.detectarTom(cifraTexto) || 'C';
     const nomeTom     = Cifras.NOME_TOM[tomInicial] ?? tomInicial;
+    const urlPdf      = urlSegura(musica.urlPartitura);
 
     tela.innerHTML = `
       <div class="cifra-tela-inner">
@@ -403,14 +405,14 @@ async function renderizar(params = {}) {
             ${IC.voltar}
           </button>
           <div class="cifra-header-info">
-            <h1 class="cifra-titulo">${musica.titulo}</h1>
-            <p class="cifra-subtitulo">${musica.autor || ''}</p>
+            <h1 class="cifra-titulo">${esc(musica.titulo)}</h1>
+            <p class="cifra-subtitulo">${esc(musica.autor || '')}</p>
           </div>
           <button class="btn-icone" id="btn-editar-cifra"
             type="button" aria-label="Editar cifra">
             ${IC.editar}
           </button>
-          ${musica.urlPartitura ? `
+          ${urlPdf ? `
             <button class="btn-icone" id="btn-toggle-pdf"
               type="button" aria-label="Ver partitura PDF" aria-pressed="false">
               ${IC.pdf}
@@ -424,17 +426,20 @@ async function renderizar(params = {}) {
         ${htmlControles(musica, tomInicial)}
 
         <!-- Visor da cifra -->
-        <div class="cifra-visor" id="cifra-visor" aria-label="Cifra de ${musica.titulo}">
+        <div class="cifra-visor" id="cifra-visor" aria-label="Cifra de ${esc(musica.titulo)}">
         </div>
 
         <!-- Visor PDF (oculto por padrão) -->
-        ${musica.urlPartitura ? `
+        ${urlPdf ? `
           <div class="cifra-pdf-visor" id="cifra-pdf-visor" hidden
-            aria-label="Partitura PDF de ${musica.titulo}">
+            aria-label="Partitura PDF de ${esc(musica.titulo)}">
+            <a class="btn-link cifra-pdf-abrir" href="${esc(urlPdf)}" target="_blank" rel="noopener">
+              Abrir partitura em tela cheia
+            </a>
             <iframe
-              src="${musica.urlPartitura}"
+              src="${esc(urlPdf)}"
               class="cifra-pdf-frame"
-              title="Partitura: ${musica.titulo}"
+              title="Partitura: ${esc(musica.titulo)}"
               aria-label="Partitura em PDF"
               loading="lazy"
             ></iframe>
@@ -459,7 +464,7 @@ async function renderizar(params = {}) {
         <button class="btn-link" type="button" id="btn-voltar-erro">
           ${IC.voltar} Voltar
         </button>
-        <p class="dash-erro">${erro.message}</p>
+        <p class="dash-erro">${esc(erro.message)}</p>
       </div>`;
     document.getElementById('btn-voltar-erro')
       ?.addEventListener('click', () => Router.voltar(), { once: true });
@@ -491,7 +496,7 @@ function _vincularControles(tela, componente, musica, mapa = null, cifraTexto = 
       if (sugestoes.length) {
         capoInfo.innerHTML = `<span class="cifra-capo-titulo">Capo sugerido:</span>`
           + sugestoes.map(s =>
-              `<span class="cifra-capo-item">Capo ${s.casa} → tocar em <strong>${s.tocarEm}</strong></span>`
+              `<span class="cifra-capo-item">Capo ${s.casa} → tocar em <strong>${esc(s.tocarEm)}</strong></span>`
             ).join('');
         capoInfo.hidden = false;
       } else {
@@ -502,9 +507,7 @@ function _vincularControles(tela, componente, musica, mapa = null, cifraTexto = 
 
   // Transpor pelo seletor
   selectTom?.addEventListener('change', () => {
-    const semitons = Cifras.calcularSemitons(componente.tomOriginal, selectTom.value);
-    const atual    = Cifras.calcularSemitons(componente.tomOriginal, componente.tomAtual);
-    componente.transporPor(semitons - atual);
+    componente.definirTom(selectTom.value);
     atualizarUI();
   });
 

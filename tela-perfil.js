@@ -21,6 +21,7 @@ import { Router }   from './router.js';
 import { DB }       from './db.js';
 import { Agenda }   from './agenda.js';
 import { supabase } from './db-supabase.js';
+import { esc } from './seguranca.js';
 
 const ID_TELA = 'tela-perfil';
 
@@ -266,10 +267,10 @@ const papel = NOME_PAPEL[usuario.funcao_id ?? usuario.papel] ?? usuario.funcao_i
         id="perfil-avatar-clicavel"
         aria-hidden="true"
         title="${ehRoot ? 'Administrador' : ''}">
-        ${iniciais(usuario.nome)}
+        ${esc(iniciais(usuario.nome))}
       </div>
       <div class="perfil-info">
-        <h1 class="perfil-nome">${usuario.nome}</h1>
+        <h1 class="perfil-nome">${esc(usuario.nome)}</h1>
         <span class="perfil-papel">${papel}</span>
         <span class="perfil-cpf">${formatarCPF(usuario.cpf)}</span>
       </div>
@@ -352,14 +353,14 @@ function htmlHistoricoParticipacoes(alocacoes, escalas) {
           <span class="agenda-dia-num">${item.escala.dataISO.slice(8)}</span>
         </div>
         <div class="hist-item-info">
-          <span class="hist-item-titulo">${titulo}</span>
+          <span class="hist-item-titulo">${esc(titulo)}</span>
           <span class="hist-item-sub">${data} · ${instr}</span>
         </div>
         <button class="btn-icone hist-item-btn"
           type="button"
           data-navegar="escala"
           data-params='{"id":"${item.escalaId}"}'
-          aria-label="Ver escala de ${titulo}">
+          aria-label="Ver escala de ${esc(titulo)}">
           ${IC.seta}
         </button>
       </li>
@@ -397,7 +398,7 @@ function htmlFormEdicao(usuario) {
           <div class="campo-grupo">
             <label class="campo-label" for="fp-nome">Nome completo *</label>
             <input id="fp-nome" name="nome" class="campo-input"
-              type="text" required value="${usuario.nome ?? ''}"
+              type="text" required value="${esc(usuario.nome ?? '')}"
               autocomplete="name" />
           </div>
 
@@ -502,7 +503,7 @@ const usuarioFinal = {
   } catch (erro) {
     console.error('[TelaPerfil 7° Tom]', erro);
     tela.innerHTML = `<div class="inner-page">
-      <p class="dash-erro">${erro.message}</p>
+      <p class="dash-erro">${esc(erro.message)}</p>
     </div>`;
   }
 }

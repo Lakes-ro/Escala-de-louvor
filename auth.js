@@ -9,12 +9,12 @@
  *    3. O banco compara o hash no servidor e retorna os dados básicos
  *       — incluindo `senha_provisoria`, usado pelo router.js para
  *       decidir se o usuário precisa ser preso na tela de onboarding
- *    4. Sessão criada em sessionStorage
+ *    4. Sessão criada em localStorage (o app abre offline no culto)
  *    5. Router navega para o dashboard (ou onboarding, se pendente)
  *    6. auth.sair() limpa a sessão e volta para #acesso
  *
  *  Sessão:
- *    • Armazenada em sessionStorage (encerra ao fechar o navegador)
+ *    • Armazenada em localStorage; o servidor invalida o token (60 dias sem uso)
  *    • Chave: '7tom:sessao'
  *    • Valor: JSON com cpf, nome, email, funcao_id, path,
  *      senhaProvisoria, timestamp
@@ -40,6 +40,7 @@
 
 import { supabase, encerrarSessaoRemota, temSessaoRemota } from './db-supabase.js';
 import { Router }   from './router.js';
+import { DB }       from './db.js';
 
 const CHAVE_SESSAO     = '7tom:sessao';
 const CHAVE_ULTIMO_CPF = '7tom:ultimo-cpf';
@@ -50,9 +51,17 @@ let _sessaoAtual = null;
 
 /* ─── Sessão ─────────────────────────────────────────────────────── */
 
+/* A sessão fica no aparelho (localStorage), não só na aba: o músico abre
+   o app sem internet no culto mesmo que o celular tenha fechado o app.
+   Quem invalida a sessão é o servidor (evento 7tom:sessao-expirada). */
 function lerSessao() {
   try {
-    const raw = sessionStorage.getItem(CHAVE_SESSAO);
+    let raw = localStorage.getItem(CHAVE_SESSAO);
+    if (!raw) {
+      // Migra sessões abertas antes desta versão (eram só da aba).
+      raw = sessionStorage.getItem(CHAVE_SESSAO);
+      if (raw) { localStorage.setItem(CHAVE_SESSAO, raw); sessionStorage.removeItem(CHAVE_SESSAO); }
+    }
     return raw ? JSON.parse(raw) : null;
   } catch { return null; }
 }
@@ -70,11 +79,12 @@ function salvarSessao(usuario) {
     senhaProvisoria:       usuario.senha_provisoria ?? false,
     iniciadaEm:            new Date().toISOString(),
   };
-  sessionStorage.setItem(CHAVE_SESSAO, JSON.stringify(sessao));
+  localStorage.setItem(CHAVE_SESSAO, JSON.stringify(sessao));
   _sessaoAtual = sessao;
 }
 
 function limparSessao() {
+  localStorage.removeItem(CHAVE_SESSAO);
   sessionStorage.removeItem(CHAVE_SESSAO);
   _sessaoAtual = null;
 }
@@ -182,7 +192,7 @@ async function concluirOnboarding(senhaAtual, senhaNova, instrumento) {
     instrumento_principal: instrumento || _sessaoAtual.instrumento_principal,
     senhaProvisoria:       false,
   };
-  sessionStorage.setItem(CHAVE_SESSAO, JSON.stringify(_sessaoAtual));
+  localStorage.setItem(CHAVE_SESSAO, JSON.stringify(_sessaoAtual));
   Router.definirUsuario(_sessaoAtual);
   emitir('7tom:onboarding-concluido', { usuario: _sessaoAtual });
   console.info('[Auth] Onboarding concluído —', _sessaoAtual.nome);
@@ -239,6 +249,8 @@ function sair() {
   const saindo = _sessaoAtual;
   limparSessao();
   encerrarSessaoRemota();
+  // Celular compartilhado: o próximo a entrar não vê equipe nem escalas de quem saiu.
+  DB.apagarDadosLocais().catch(e => console.warn('[Auth] Não foi possível limpar os dados locais:', e));
   Router.definirUsuario(null);
   emitir('7tom:logout', { usuario: saindo });
   Router.navegar('acesso', {}, true);

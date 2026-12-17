@@ -26,6 +26,7 @@ import { Auth }   from './auth.js';
 import { Router } from './router.js';
 import { DB }     from './db.js';
 import { Agenda } from './agenda.js';
+import { esc } from './seguranca.js';
 
 const ID_TELA = 'tela-eventos';
 
@@ -128,9 +129,9 @@ function htmlCardEvento(evento, minhaResposta, totalConfirmados, podeGer, respos
         <ul class="evento-respostas-lista">
           ${respostas.map(r => `
             <li class="evento-resposta-item">
-              <span class="evento-resposta-cpf">${r.cpf}</span>
+              <span class="evento-resposta-cpf">${esc(r.nome || 'Membro da equipe')}</span>
               <span class="badge ${STATUS_CLASSE[r.status]}">${STATUS_LABEL[r.status]}</span>
-              ${r.mensagem ? `<span class="evento-resposta-msg">"${r.mensagem}"</span>` : ''}
+              ${r.mensagem ? `<span class="evento-resposta-msg">"${esc(r.mensagem)}"</span>` : ''}
             </li>
           `).join('')}
         </ul>
@@ -145,7 +146,7 @@ function htmlCardEvento(evento, minhaResposta, totalConfirmados, podeGer, respos
         ${evento.aberto ? `
           <button class="btn-acao-pequeno btn-encerrar-inscricoes"
             type="button" data-evento-id="${evento.id}"
-            aria-label="Encerrar inscrições para ${evento.titulo}">
+            aria-label="Encerrar inscrições para ${esc(evento.titulo)}">
             ${IC.lock} Encerrar inscrições
           </button>
         ` : ''}
@@ -155,7 +156,7 @@ function htmlCardEvento(evento, minhaResposta, totalConfirmados, podeGer, respos
 
   return `
     <article class="evento-card ${encerrado ? 'evento-card-encerrado' : ''}"
-      data-evento-id="${evento.id}" aria-label="${evento.titulo}">
+      data-evento-id="${evento.id}" aria-label="${esc(evento.titulo)}">
 
       <div class="evento-card-topo">
         <span class="badge ${badgeCls}">${tipoLabel}</span>
@@ -165,21 +166,21 @@ function htmlCardEvento(evento, minhaResposta, totalConfirmados, podeGer, respos
         </div>
       </div>
 
-      <h2 class="evento-titulo">${evento.titulo}</h2>
+      <h2 class="evento-titulo">${esc(evento.titulo)}</h2>
 
       <div class="evento-meta">
         <span class="dash-meta-item">
           ${IC.calendario}
-          ${evento.dataExibicao} · ${evento.hora ?? evento.horaInicio}
+          ${esc(evento.dataExibicao)} · ${evento.hora ?? evento.horaInicio}
         </span>
         ${evento.local ? `
           <span class="dash-meta-item">
-            ${IC.local} ${evento.local}
+            ${IC.local} ${esc(evento.local)}
           </span>
         ` : ''}
       </div>
 
-      ${evento.descricao ? `<p class="evento-descricao">${evento.descricao}</p>` : ''}
+      ${evento.descricao ? `<p class="evento-descricao">${esc(evento.descricao)}</p>` : ''}
 
       <div class="evento-resposta-area">
         ${botoesResposta}
@@ -273,6 +274,14 @@ async function renderizar() {
   </div>`;
 
   try {
+    // Com internet, traz os eventos e respostas da equipe antes de mostrar.
+    const path = Auth.usuario?.path;
+    if (path && navigator.onLine) {
+      await DB.eventos.sincronizarPendentes(path).catch(() => {});
+      await DB.eventos.sincronizarDeRemoto(path).catch(() => {});
+    }
+    const nomes = new Map((await DB.usuarios.listarTodos().catch(() => [])).map(u => [u.cpf, u.nome]));
+
     const [eventosBrutos, minhasRespostasBrutos] = await Promise.all([
       DB.eventos.listarFuturos(),
       Auth.usuario ? DB.respostas.buscarPorUsuario(Auth.usuario.cpf) : Promise.resolve([]),
@@ -296,7 +305,7 @@ async function renderizar() {
         evento:            ev,
         minhaResposta:     mapaMinhas.get(ev.id) ?? null,
         totalConfirmados:  confirmados,
-        respostas:         podeGer ? todasRespostas : [],
+        respostas:         podeGer ? todasRespostas.map(r => ({ ...r, nome: nomes.get(r.cpf) })) : [],
       };
     }));
 
@@ -338,7 +347,7 @@ async function renderizar() {
 
   } catch (erro) {
     console.error('[TelaEventos 7° Tom]', erro);
-    tela.innerHTML = `<div class="inner-page"><p class="dash-erro">${erro.message}</p></div>`;
+    tela.innerHTML = `<div class="inner-page"><p class="dash-erro">${esc(erro.message)}</p></div>`;
   }
 }
 
@@ -365,14 +374,19 @@ function _vincularEventos(tela, dadosEventos) {
       const jaAtivo = dados?.minhaResposta?.status === status;
 
       try {
+        const ev = await DB.eventos.buscarPorId(eventoId);
+        let r;
         if (jaAtivo) {
-          await DB.respostas.remover(eventoId, Auth.usuario.cpf);
+          r = await DB.respostas.removerRemoto(eventoId, Auth.usuario.cpf, ev?.remotoId);
         } else {
-          await Agenda.responderEvento({
+          r = await Agenda.responderEvento({
             eventoId,
             cpf:    Auth.usuario.cpf,
             status,
-          });
+          }, ev?.remotoId);
+        }
+        if (r && !r.ok) {
+          window.__7tomToast?.exibir('Sem conexão — sua resposta será enviada quando a internet voltar.', 'aviso');
         }
         // Re-renderiza apenas este card
         renderizar();
@@ -388,8 +402,8 @@ function _vincularEventos(tela, dadosEventos) {
       const eventoId = Number(btn.dataset.eventoId);
       const ev       = await DB.eventos.buscarPorId(eventoId);
       if (!ev) return;
-      ev.aberto = false;
-      await DB.eventos.salvar(ev);
+      const r = await DB.eventos.encerrarRemoto(ev);
+      if (!r.ok) window.__7tomToast?.exibir('Não foi possível encerrar no servidor. Tente de novo com internet.', 'aviso');
       renderizar();
     });
   });
@@ -431,7 +445,10 @@ function _abrirModalEvento(tela) {
     if (btn) { btn.disabled = true; btn.textContent = 'Criando…'; }
 
     try {
-      await Agenda.criarEventoDinamico(dados);
+      const r = await Agenda.criarEventoDinamico(dados, Auth.usuario?.path);
+      if (!r.ok) {
+        window.__7tomToast?.exibir('Sem conexão — o evento será enviado à equipe quando a internet voltar.', 'aviso');
+      }
       fechar();
       renderizar();
     } catch (e) {
@@ -451,6 +468,10 @@ function init() {
   garantirTelaNoDom();
   document.addEventListener('7tom:rota-entrada', ev => {
     if (ev.detail.rota === 'eventos') renderizar();
+  });
+  // Dados novos do servidor: redesenha se a tela estiver aberta e sem janela aberta.
+  document.addEventListener('7tom:dados-atualizados', () => {
+    if (Router.rotaAtual === 'eventos' && !document.querySelector('.modal-overlay')) renderizar();
   });
 }
 

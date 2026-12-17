@@ -24,6 +24,7 @@ import { Auth }   from './auth.js';
 import { Router } from './router.js';
 import { Agenda } from './agenda.js';
 import { DB }     from './db.js';
+import { esc } from './seguranca.js';
 
 
 /* ═══════════════════════════════════════════════════════════════════
@@ -138,7 +139,7 @@ function htmlSaudacao(usuario) {
   return `
     <div class="dash-saudacao">
       <p class="dash-saudacao-texto">${saudacao},</p>
-      <h1 id="titulo-dashboard" class="dash-saudacao-nome">${nome}</h1>
+      <h1 id="titulo-dashboard" class="dash-saudacao-nome">${esc(nome)}</h1>
       <span class="dash-saudacao-papel">${papel}</span>
     </div>
   `;
@@ -167,11 +168,11 @@ function htmlProximoEvento(proximo) {
         <span class="dash-card-rotulo">Próximo</span>
         ${badgeTipo(proximo.tipo, proximo.tipoCulto)}
       </div>
-      <p class="dash-proximo-titulo">${proximo.titulo}</p>
+      <p class="dash-proximo-titulo">${esc(proximo.titulo)}</p>
       <div class="dash-proximo-meta">
         <span class="dash-meta-item">
           ${ICONES.calendario}
-          ${proximo.dataExibicao} · ${proximo.hora}
+          ${esc(proximo.dataExibicao)} · ${proximo.hora}
         </span>
         ${temEscala ? `
           <span class="dash-meta-item">
@@ -215,7 +216,7 @@ function htmlItemSemana(item, ehHoje) {
         <span class="agenda-dia-num">${item.dataISO.slice(8)}</span>
       </div>
       <div class="agenda-item-corpo">
-        <span class="agenda-item-titulo">${item.titulo}</span>
+        <span class="agenda-item-titulo">${esc(item.titulo)}</span>
         <span class="agenda-item-hora">${item.hora}</span>
       </div>
       <div class="agenda-item-direita">
@@ -226,7 +227,7 @@ function htmlItemSemana(item, ehHoje) {
             data-navegar="escala"
             data-params='{"id":"${item.escalaId}"}'
             type="button"
-            aria-label="Ver escala de ${item.titulo}"
+            aria-label="Ver escala de ${esc(item.titulo)}"
           >${ICONES.seta}</button>
         ` : ''}
       </div>
@@ -449,6 +450,10 @@ function init() {
     if (evento.detail.rota === 'dashboard') {
       renderizar();
     }
+  });
+  // Dados novos do servidor: redesenha se a tela estiver aberta e sem janela aberta.
+  document.addEventListener('7tom:dados-atualizados', () => {
+    if (Router.rotaAtual === 'dashboard' && !document.querySelector('.modal-overlay')) renderizar();
   });
 
   // Atualiza ao receber alerta de música repetida

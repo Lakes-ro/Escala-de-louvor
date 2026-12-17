@@ -19,6 +19,7 @@ import { Auth }   from './auth.js';
 import { Router } from './router.js';
 import { DB }     from './db.js';
 import { Agenda } from './agenda.js';
+import { esc } from './seguranca.js';
 
 const ID_TELA = 'tela-escala';
 
@@ -142,7 +143,7 @@ function htmlModalEditarEscala(escala) {
           <div class="campo-grupo">
             <label class="campo-label" for="ee-titulo">Título</label>
             <input id="ee-titulo" name="titulo" class="campo-input"
-              type="text" value="${escala.titulo ?? ''}"
+              type="text" value="${esc(escala.titulo ?? '')}"
               placeholder="Deixe em branco para usar o padrão" />
           </div>
 
@@ -251,20 +252,20 @@ function htmlAlertas(alertas) {
 }
 
 function htmlItemMusica(musica, idx, podeGerenciar, idEscala) {
-  const tom = musica.tom ? `<span class="musica-tom">${musica.tom}</span>` : '';
+  const tom = musica.tom ? `<span class="musica-tom">${esc(musica.tom)}</span>` : '';
   return `
     <li class="escala-musica-item" data-musica-id="${musica.id}" data-idx="${idx}">
       <span class="escala-musica-num">${idx + 1}</span>
       <div class="escala-musica-info">
-        <span class="escala-musica-titulo">${musica.titulo}</span>
-        <span class="escala-musica-autor">${musica.autor || ''}${tom}</span>
+        <span class="escala-musica-titulo">${esc(musica.titulo)}</span>
+        <span class="escala-musica-autor">${esc(musica.autor || '')}${tom}</span>
       </div>
       <div class="escala-musica-acoes">
         <button class="btn-link escala-btn-cifra"
           type="button"
           data-navegar="cifra"
           data-params='{"id":"${musica.id}","escalaId":"${idEscala}"}'
-          aria-label="Ver cifra de ${musica.titulo}">
+          aria-label="Ver cifra de ${esc(musica.titulo)}">
           Cifra ${IC.seta}
         </button>
         ${podeGerenciar ? `
@@ -272,7 +273,7 @@ function htmlItemMusica(musica, idx, podeGerenciar, idEscala) {
             type="button"
             data-escala-id="${idEscala}"
             data-musica-id="${musica.id}"
-            aria-label="Remover ${musica.titulo} da escala">
+            aria-label="Remover ${esc(musica.titulo)} da escala">
             ${IC.lixo}
           </button>
         ` : ''}
@@ -312,18 +313,18 @@ function htmlItemMembro(alocacao, usuario, podeGerenciar, idEscala) {
   const instrumento = alocacao.instrumento || 'Não definido';
 
   return `
-    <li class="escala-membro-item" data-cpf="${alocacao.cpf}">
-      <span class="membro-avatar" aria-hidden="true">${_iniciais(nome)}</span>
+    <li class="escala-membro-item" data-cpf="${esc(alocacao.cpf)}">
+      <span class="membro-avatar" aria-hidden="true">${esc(_iniciais(nome))}</span>
       <div class="membro-info">
-        <span class="membro-nome">${nome}</span>
-        <span class="membro-instrumento">${instrumento}</span>
+        <span class="membro-nome">${esc(nome)}</span>
+        <span class="membro-instrumento">${esc(instrumento)}</span>
       </div>
       ${podeGerenciar ? `
         <button class="btn-icone btn-icone-perigoso escala-btn-remover-membro"
           type="button"
           data-escala-id="${idEscala}"
-          data-cpf="${alocacao.cpf}"
-          aria-label="Remover ${nome} da escala">
+          data-cpf="${esc(alocacao.cpf)}"
+          aria-label="Remover ${esc(nome)} da escala">
           ${IC.lixo}
         </button>
       ` : ''}
@@ -373,37 +374,37 @@ function htmlObservacoes(obs, podeGerenciar, idEscala) {
           placeholder="Anotações para este culto…"
           aria-label="Observações da escala"
           data-escala-id="${idEscala}"
-        >${obs || ''}</textarea>
+        >${esc(obs || '')}</textarea>
         <button class="btn-primario btn-salvar-obs" id="btn-salvar-obs"
           type="button" data-escala-id="${idEscala}">
           Salvar observações
         </button>
       ` : `
-        <p class="escala-obs-texto">${obs}</p>
+        <p class="escala-obs-texto">${esc(obs)}</p>
       `}
     </section>
   `;
 }
 
 function htmlItemMusicaSelecionavel(m) {
-  const autor = m.autor ? `<span class="musica-card-autor">${m.autor}</span>` : '';
-  const tom   = m.tom ? `<span class="badge">${m.tom}</span>` : '';
+  const autor = m.autor ? `<span class="musica-card-autor">${esc(m.autor)}</span>` : '';
+  const tom   = m.tom ? `<span class="badge">${esc(m.tom)}</span>` : '';
 
   return `
     <li class="musica-card" data-id="${m.id}">
       <div class="musica-card-corpo">
         <div class="musica-card-info">
-          <span class="musica-card-titulo">${m.titulo}</span>
+          <span class="musica-card-titulo">${esc(m.titulo)}</span>
           ${autor}
         </div>
         <div class="musica-card-acoes">
           ${tom}
           <button class="btn-link btn-ver-cifra-preview" type="button"
-            data-id="${m.id}" aria-label="Ver cifra de ${m.titulo}">
+            data-id="${m.id}" aria-label="Ver cifra de ${esc(m.titulo)}">
             Cifra ${IC.seta}
           </button>
           <button class="btn-acao-pequeno btn-selecionar-musica" type="button"
-            data-id="${m.id}" aria-label="Adicionar ${m.titulo} à escala">
+            data-id="${m.id}" aria-label="Adicionar ${esc(m.titulo)} à escala">
             ${IC.mais} Adicionar
           </button>
         </div>
@@ -531,14 +532,14 @@ function htmlItemMembroSelecionavel(u) {
   const instrs = (u.instrumentos ?? []).join(', ') || '—';
 
   return `
-    <li class="membro-card" data-cpf="${u.cpf}">
-      <span class="membro-avatar membro-avatar-lg" aria-hidden="true">${_iniciais(u.nome)}</span>
+    <li class="membro-card" data-cpf="${esc(u.cpf)}">
+      <span class="membro-avatar membro-avatar-lg" aria-hidden="true">${esc(_iniciais(u.nome))}</span>
       <div class="membro-card-info">
-        <span class="membro-card-nome">${u.nome}</span>
+        <span class="membro-card-nome">${esc(u.nome)}</span>
         <span class="membro-card-instrs">${instrs}</span>
       </div>
       <button class="btn-acao-pequeno btn-selecionar-membro" type="button"
-        data-cpf="${u.cpf}" aria-label="Alocar ${u.nome} nesta escala">
+        data-cpf="${esc(u.cpf)}" aria-label="Alocar ${esc(u.nome)} nesta escala">
         ${IC.mais} Alocar
       </button>
     </li>
@@ -589,7 +590,7 @@ function htmlModalAlocarPasso2(usuario) {
 
   return `
     <div class="modal-cabecalho">
-      <h2 id="modal-alocar-titulo">Alocar ${usuario.nome}</h2>
+      <h2 id="modal-alocar-titulo">Alocar ${esc(usuario.nome)}</h2>
       <button class="btn-icone" id="btn-fechar-alocar"
         type="button" aria-label="Fechar">${IC.fechar}</button>
     </div>
@@ -775,7 +776,7 @@ async function renderizar(params = {}) {
         <button class="btn-link" id="btn-voltar-erro" type="button">
           ${IC.voltar} Voltar
         </button>
-        <p class="dash-erro">${erro.message}</p>
+        <p class="dash-erro">${esc(erro.message)}</p>
       </div>`;
     document.getElementById('btn-voltar-erro')
       ?.addEventListener('click', () => Router.voltar(), { once: true });

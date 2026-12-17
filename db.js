@@ -267,10 +267,10 @@ function _novoIdTemporario() {
   return -(Date.now() * 10 + (_seqTemp++ % 10));
 }
 
-/** Verdadeiro quando o erro indica que a RPC não existe (ou não tem essa assinatura). */
+/** Verdadeiro quando a RPC não existe, não tem essa assinatura ou foi fechada ao público. */
 function _erroFuncaoInexistente(erro) {
   const msg = `${erro?.code ?? ''} ${erro?.message ?? ''}`;
-  return /PGRST202|42883|Could not find the function|does not exist/i.test(msg);
+  return /PGRST202|42883|42501|Could not find the function|does not exist|permission denied/i.test(msg);
 }
 
 /** O Supabase pode devolver a linha direto ou dentro de um array. */
@@ -1592,11 +1592,56 @@ const config = {
 };
 
 /* ═══════════════════════════════════════════════════════════════════
+   ■ SINCRONIZAÇÃO COMPLETA
+   1. Envia tudo o que foi feito sem internet (músicas, escalas com
+      alocações, eventos com respostas).
+   2. Baixa o retrato atual do servidor (equipe, músicas, escalas,
+      eventos) para o aparelho, para abrir tudo offline no culto.
+   Chamada no login, ao abrir o app, quando a internet volta e quando
+   o app volta para a tela. Nunca lança erro: sem rede, só não faz nada.
+═══════════════════════════════════════════════════════════════════ */
+let _sincronizando = null;
+
+function sincronizarTudo(path) {
+  if (!path) return Promise.resolve(false);
+  if (_sincronizando) return _sincronizando;
+  _sincronizando = (async () => {
+    const passo = async (nome, fn) => {
+      try { await fn(); } catch (e) { console.warn(`[DB 7° Tom] Sincronização (${nome}) falhou:`, e?.message ?? e); }
+    };
+    await passo('músicas pendentes',  () => musicas.sincronizarPendentes(path));
+    await passo('escalas pendentes',  () => escalas.sincronizarPendentes(path));
+    await passo('eventos pendentes',  () => eventos.sincronizarPendentes(path));
+    await passo('equipe',             () => usuarios.sincronizarDeRemoto(path));
+    await passo('músicas',            () => musicas.sincronizarDeRemoto(path));
+    await passo('escalas',            () => escalas.sincronizarDeRemoto(path));
+    await passo('eventos',            () => eventos.sincronizarDeRemoto(path));
+    return true;
+  })().finally(() => { _sincronizando = null; });
+  return _sincronizando;
+}
+
+/** Apaga todos os dados do aparelho (ao sair da conta). */
+async function apagarDadosLocais() {
+  const db = await abrirConexao();
+  const nomes = SCHEMA.map(s => s.nome);
+  await new Promise((resolve, reject) => {
+    const tx = db.transaction(nomes, 'readwrite');
+    nomes.forEach(n => tx.objectStore(n).clear());
+    tx.oncomplete = () => resolve();
+    tx.onerror    = () => reject(tx.error);
+    tx.onabort    = () => reject(tx.error ?? new Error('Transação abortada.'));
+  });
+}
+
+/* ═══════════════════════════════════════════════════════════════════
    ■ EXPORTAÇÃO PÚBLICA
 ═══════════════════════════════════════════════════════════════════ */
 export const DB = {
   abrirConexao,
   limparDadosAntigos,
+  sincronizarTudo,
+  apagarDadosLocais,
   usuarios,
   musicas,
   escalas,

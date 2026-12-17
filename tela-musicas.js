@@ -48,6 +48,7 @@ import { Router }   from './router.js';
 import { DB }       from './db.js';
 import { Cifras }   from './cifras.js';
 import { supabase } from './db-supabase.js';
+import { esc } from './seguranca.js';
 // analise-audio.js é opcional: se o arquivo não estiver publicado, o resto da tela funciona normalmente.
 let AnaliseAudio = null;
 const _carregarAnalise = import('./analise-audio.js')
@@ -245,7 +246,7 @@ function renderizarSugestoes(container, resultados, aoSelecionar) {
     li.innerHTML = `
       <img
         class="sugestao-capa"
-        src="${capaSrc}"
+        src="${esc(capaSrc)}"
         alt=""
         width="48"
         height="48"
@@ -253,8 +254,8 @@ function renderizarSugestoes(container, resultados, aoSelecionar) {
         referrerpolicy="no-referrer"
       />
       <div class="sugestao-texto">
-        <span class="sugestao-titulo">${item.titulo}</span>
-        <span class="sugestao-artista">${item.artista}</span>
+        <span class="sugestao-titulo">${esc(item.titulo)}</span>
+        <span class="sugestao-artista">${esc(item.artista)}</span>
       </div>
       ${item.prioritario ? `
         <span class="sugestao-selo" title="Repertório adventista">★</span>
@@ -309,12 +310,17 @@ function inicializarBuscaAPI() {
       if (inputTitulo) inputTitulo.value = item.titulo;
       if (inputAutor)  inputAutor.value  = item.artista;
       if (inputBusca)  inputBusca.value  = `${item.titulo} — ${item.artista}`;
-      if (inputCifra) {
-        inputCifra.value = 'Buscando letra…';
+      if (inputCifra && !inputCifra.value.trim()) {
+        // Avisos vão no placeholder: nunca podem ser salvos como se fossem a cifra.
+        const placeholderOriginal = inputCifra.placeholder;
+        inputCifra.placeholder = 'Buscando letra…';
         const letra = await buscarLetra(item.artista, item.titulo);
-        inputCifra.value = letra
-          ? `[Letra importada — adicione os acordes]\n\n${letra}`
-          : '[Letra não encontrada automaticamente — cole ou digite manualmente abaixo]';
+        if (letra && !inputCifra.value.trim()) {
+          inputCifra.value = letra;
+          inputCifra.placeholder = placeholderOriginal;
+        } else if (!letra) {
+          inputCifra.placeholder = 'Letra não encontrada automaticamente. Cole aqui a cifra (acordes em cima da letra).';
+        }
       }
       // Importação automática: analisa a prévia em background
       _analisarPrevia(item);
@@ -516,31 +522,31 @@ function garantirTelaNoDom() {
    ■ CONSTRUTORES HTML
 ═══════════════════════════════════════════════════════════════════ */
 function htmlCardMusica(musica) {
-  const tom   = musica.tom ? `<span class="badge">${musica.tom}</span>` : '';
-  const autor = musica.autor ? `<span class="musica-card-autor">${musica.autor}</span>` : '';
+  const tom   = musica.tom ? `<span class="badge">${esc(musica.tom)}</span>` : '';
+  const autor = musica.autor ? `<span class="musica-card-autor">${esc(musica.autor)}</span>` : '';
   const colecaoTag = musica.colecao
-    ? `<div class="musica-card-tags"><span class="musica-tag">${musica.colecao}</span></div>`
+    ? `<div class="musica-card-tags"><span class="musica-tag">${esc(musica.colecao)}</span></div>`
     : '';
 
   return `
     <li class="musica-card" data-id="${musica.id}">
       <div class="musica-card-info">
-        <span class="musica-card-titulo">${musica.titulo}</span>
+        <span class="musica-card-titulo">${esc(musica.titulo)}</span>
         ${autor}
         ${colecaoTag}
       </div>
       <div class="musica-card-acoes">
         ${tom}
         <button class="btn-icone btn-ver-cifra" type="button"
-          data-id="${musica.id}" aria-label="Ver cifra de ${musica.titulo}">
+          data-id="${musica.id}" aria-label="Ver cifra de ${esc(musica.titulo)}">
           ${IC.seta}
         </button>
         <button class="btn-icone btn-editar-musica" type="button"
-          data-id="${musica.id}" aria-label="Editar ${musica.titulo}">
+          data-id="${musica.id}" aria-label="Editar ${esc(musica.titulo)}">
           ${IC.editar}
         </button>
         <button class="btn-icone btn-icone-perigoso btn-excluir-musica" type="button"
-          data-id="${musica.id}" aria-label="Excluir ${musica.titulo}">
+          data-id="${musica.id}" aria-label="Excluir ${esc(musica.titulo)}">
           ${IC.lixo}
         </button>
       </div>
@@ -612,14 +618,14 @@ function htmlFormMusica(musica = null) {
           <div class="campo-grupo">
             <label class="campo-label" for="fm-titulo">Título *</label>
             <input id="fm-titulo" name="titulo" class="campo-input"
-              type="text" required value="${v.titulo ?? ''}"
+              type="text" required value="${esc(v.titulo ?? '')}"
               placeholder="Nome da música" />
           </div>
 
           <div class="campo-grupo">
             <label class="campo-label" for="fm-autor">Autor / Banda</label>
             <input id="fm-autor" name="autor" class="campo-input"
-              type="text" value="${v.autor ?? ''}" placeholder="Opcional" />
+              type="text" value="${esc(v.autor ?? '')}" placeholder="Opcional" />
           </div>
 
           <div class="campo-grupo">
@@ -634,12 +640,12 @@ function htmlFormMusica(musica = null) {
             <label class="campo-label" for="fm-colecao-btn">Coleção</label>
             <button type="button" id="fm-colecao-btn" class="campo-input select-custom-trigger"
               aria-haspopup="listbox" aria-expanded="false">
-              <span id="fm-colecao-label">${v.colecao || '— Selecionar —'}</span>
+              <span id="fm-colecao-label">${esc(v.colecao || '— Selecionar —')}</span>
               <svg class="select-custom-seta" viewBox="0 0 24 24" fill="none" aria-hidden="true">
                 <polyline points="6 9 12 15 18 9"/>
               </svg>
             </button>
-            <input type="hidden" id="fm-colecao" name="colecao" value="${v.colecao ?? ''}" />
+            <input type="hidden" id="fm-colecao" name="colecao" value="${esc(v.colecao ?? '')}" />
             <span class="campo-dica">
               Ajuda a organizar e filtrar o catálogo (Hinário, CD Jovem, etc.).
             </span>
@@ -774,14 +780,14 @@ async function renderizar() {
 
   } catch (erro) {
     console.error('[TelaMusicas 7° Tom]', erro);
-    tela.innerHTML = `<div class="inner-page"><p class="dash-erro">${erro.message}</p></div>`;
+    tela.innerHTML = `<div class="inner-page"><p class="dash-erro">${esc(erro.message)}</p></div>`;
   }
 }
 
 function _htmlLista(musicas) {
   if (!musicas.length) {
     return _estado.colecao
-      ? `<p class="escala-vazio">Nenhuma música encontrada em "${_estado.colecao}".</p>`
+      ? `<p class="escala-vazio">Nenhuma música encontrada em "${esc(_estado.colecao)}".</p>`
       : `<p class="escala-vazio">Nenhuma música cadastrada ainda. Adicione a primeira!</p>`;
   }
   return `<ul class="musicas-lista" role="list" aria-label="Lista de músicas">
@@ -865,7 +871,7 @@ function htmlModalExcluirMusica(musica) {
             type="button" aria-label="Fechar">${IC.fechar}</button>
         </div>
         <p style="font-size:var(--texto-sm);color:var(--cor-texto-secundario);margin-bottom:var(--esp-4)">
-          Tem certeza que deseja excluir <strong>${musica.titulo}</strong> do catálogo
+          Tem certeza que deseja excluir <strong>${esc(musica.titulo)}</strong> do catálogo
           compartilhado? Essa ação é permanente e afeta todas as igrejas que usam esse catálogo.
         </p>
         <div class="modal-rodape">

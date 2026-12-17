@@ -312,6 +312,41 @@ const ModuloNavBar = (() => {
   return { init };
 })();
 
+/* ─── Sincronização ─────────────────────────────────────────────── */
+
+/**
+ * Mantém o aparelho em dia com o servidor:
+ *   • no login e ao abrir o app já logado;
+ *   • quando a internet volta (evento online);
+ *   • quando o app volta para a tela (no máximo 1 vez por minuto).
+ * Primeiro envia o que foi feito offline, depois baixa tudo. Ao terminar,
+ * avisa as telas (7tom:dados-atualizados) para se redesenharem.
+ */
+const ModuloSync = (() => {
+  const INTERVALO_MIN_MS = 60 * 1000;
+  let ultimo = 0;
+
+  async function sincronizar(forcar = false) {
+    const usuario = Auth.usuario;
+    if (!usuario?.path || !navigator.onLine) return;
+    if (!forcar && Date.now() - ultimo < INTERVALO_MIN_MS) return;
+    ultimo = Date.now();
+    const ok = await DB.sincronizarTudo(usuario.path);
+    if (ok) document.dispatchEvent(new CustomEvent('7tom:dados-atualizados'));
+  }
+
+  function init() {
+    document.addEventListener('7tom:login', () => sincronizar(true));
+    window.addEventListener('online', () => sincronizar(true));
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') sincronizar();
+    });
+    if (Auth.logado) sincronizar(true);
+  }
+
+  return { init, sincronizar };
+})();
+
 /* ─── PWA ────────────────────────────────────────────────────────── */
 
 /**
@@ -428,6 +463,7 @@ async function inicializar() {
 
   Router.init(usuarioLogado);
   ModuloPWA.registrar();
+  ModuloSync.init();
 
   console.info('[7° Tom] Pronto.', usuarioLogado?.nome ?? 'Sem sessão.');
 }

@@ -41,6 +41,7 @@ import { Auth }   from './auth.js';
 import { Router } from './router.js';
 import { DB }     from './db.js';
 import { htmlNavEquipe, vincularNavEquipe } from './tela-acessos.js';
+import { esc } from './seguranca.js';
 
 const ID_TELA = 'tela-equipe';
 
@@ -160,10 +161,10 @@ function htmlCardMembro(m) {
     : '';
 
   return `
-    <li class="membro-card ${m.ativo === false ? 'membro-card-inativo' : ''}" data-cpf="${m.cpf}">
-      <span class="membro-avatar membro-avatar-lg" aria-hidden="true">${iniciais(m.nome)}</span>
+    <li class="membro-card ${m.ativo === false ? 'membro-card-inativo' : ''}" data-cpf="${esc(m.cpf)}">
+      <span class="membro-avatar membro-avatar-lg" aria-hidden="true">${esc(iniciais(m.nome))}</span>
       <div class="membro-card-info">
-        <span class="membro-card-nome">${m.nome}</span>
+        <span class="membro-card-nome">${esc(m.nome)}</span>
         <span class="membro-card-instrs">${instrs}</span>
         ${m.cpfMascarado ? `<span class="membro-card-instrs">CPF ${m.cpfMascarado}</span>` : ''}
         <div class="membro-card-badges">
@@ -175,18 +176,18 @@ function htmlCardMembro(m) {
       <div class="membro-card-acoes">
         ${ehRootLogado ? `
           <button class="btn-acao-pequeno btn-ver-localizacao" type="button"
-            data-cpf="${m.cpf}" aria-label="Ver localização de ${m.nome}">
+            data-cpf="${esc(m.cpf)}" aria-label="Ver localização de ${esc(m.nome)}">
             ${IC.localizacao} Local
           </button>
         ` : ''}
         ${podeGerenciar ? `
         <button class="btn-acao-pequeno btn-editar-membro" type="button"
-          data-cpf="${m.cpf}" aria-label="Editar ${m.nome}">
+          data-cpf="${esc(m.cpf)}" aria-label="Editar ${esc(m.nome)}">
           ${IC.editar} Editar
         </button>` : `<span class="campo-dica" title="Alterações em líderes: abra um chamado na aba Suporte">Líder · via Suporte</span>`}
         ${podeGerenciar && !ehEuMesmo ? `
           <button class="btn-acao-pequeno btn-acao-perigoso btn-excluir-membro" type="button"
-            data-cpf="${m.cpf}" aria-label="Excluir ${m.nome}">
+            data-cpf="${esc(m.cpf)}" aria-label="Excluir ${esc(m.nome)}">
             ${IC.lixo} Excluir
           </button>
         ` : ''}
@@ -229,7 +230,7 @@ function htmlFormMembro(membro = null) {
           <div class="campo-grupo">
             <label class="campo-label" for="fm-nome">Nome completo *</label>
             <input id="fm-nome" name="nome" class="campo-input" type="text"
-              required value="${v.nome ?? ''}" placeholder="Nome do músico"
+              required value="${esc(v.nome ?? '')}" placeholder="Nome do músico"
               autocomplete="name" />
           </div>
           <div class="campo-grupo">
@@ -342,7 +343,7 @@ function htmlModalLocalizacao(membro) {
         <div class="perfil-card" style="margin-bottom:var(--esp-4)">
           <div class="perfil-card-linha">
             <span class="perfil-card-rotulo">Membro</span>
-            <span class="perfil-card-valor">${membro.nome}</span>
+            <span class="perfil-card-valor">${esc(membro.nome)}</span>
           </div>
           <div class="perfil-card-linha" style="border-bottom:none">
             <span class="perfil-card-rotulo">Igreja / Região</span>
@@ -431,7 +432,7 @@ function htmlModalExcluir(membro) {
             type="button" aria-label="Fechar">${IC.fechar}</button>
         </div>
         <p style="font-size:var(--texto-sm);color:var(--cor-texto-secundario);margin-bottom:var(--esp-4)">
-          Tem certeza que deseja excluir <strong>${membro.nome}</strong>?
+          Tem certeza que deseja excluir <strong>${esc(membro.nome)}</strong>?
           Essa ação é permanente e não pode ser desfeita.
         </p>
         <form id="form-excluir-membro" novalidate>
@@ -570,7 +571,7 @@ async function renderizar() {
 
   } catch (erro) {
     console.error('[TelaEquipe 7° Tom]', erro);
-    tela.innerHTML = `<div class="inner-page"><p class="dash-erro">${erro.message}</p></div>`;
+    tela.innerHTML = `<div class="inner-page"><p class="dash-erro">${esc(erro.message)}</p></div>`;
   }
 }
 

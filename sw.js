@@ -5,7 +5,7 @@
    ■ VERSÃO & NOMES DE CACHE
    Incrementar VERSAO_CACHE invalida e reconstrói todos os caches.
 ═══════════════════════════════════════════════════════════════════ */
-const VERSAO_CACHE   = 'v17';
+const VERSAO_CACHE   = 'v18';
 const CACHE_SHELL    = `7tom-shell-${VERSAO_CACHE}`;
 const CACHE_ASSETS   = `7tom-assets-${VERSAO_CACHE}`;
 const CACHE_FONTES   = `7tom-fontes-${VERSAO_CACHE}`;
@@ -39,6 +39,7 @@ const SHELL_OBRIGATORIO = [
   './db-supabase.js',
   './agenda.js',
   './cifras.js',
+  './seguranca.js',
   './tela-dashboard.js',
   './tela-escalas.js',
   './tela-escala.js',

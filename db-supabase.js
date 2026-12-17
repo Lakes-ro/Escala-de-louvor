@@ -36,10 +36,22 @@ const _cliente = globalThis[_chave];
 const CHAVE_TOKEN = '7tom:token';
 const CHAVE_EU    = '7tom:eu';
 
+/* A sessão fica no aparelho (localStorage) para o app abrir offline no culto
+   mesmo depois de o celular fechar o app. O servidor continua decidindo se
+   o token vale (expira após 60 dias sem uso ou ao desconectar o aparelho).
+   Sessões antigas guardadas em sessionStorage são migradas na primeira leitura. */
 const _ss = {
-  get(k)    { try { return sessionStorage.getItem(k); } catch { return null; } },
-  set(k, v) { try { sessionStorage.setItem(k, v); } catch { /* sem storage */ } },
-  del(k)    { try { sessionStorage.removeItem(k); } catch { /* sem storage */ } },
+  get(k) {
+    try {
+      const v = localStorage.getItem(k);
+      if (v != null) return v;
+      const antigo = sessionStorage.getItem(k);
+      if (antigo != null) { localStorage.setItem(k, antigo); sessionStorage.removeItem(k); }
+      return antigo;
+    } catch { return null; }
+  },
+  set(k, v) { try { localStorage.setItem(k, v); } catch { /* sem storage */ } },
+  del(k)    { try { localStorage.removeItem(k); sessionStorage.removeItem(k); } catch { /* sem storage */ } },
 };
 
 let _token = _ss.get(CHAVE_TOKEN);

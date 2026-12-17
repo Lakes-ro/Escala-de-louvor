@@ -751,16 +751,20 @@
   padding: var(--esp-4) var(--esp-2);
 }
 
+/* Fonte monoespaçada e sem quebra automática: o acorde fica exatamente
+   em cima da sílaba. Linha longa rola para o lado (ou diminua a fonte). */
 .cifra-corpo {
   display: flex;
   flex-direction: column;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
 }
 
 .cifra-linha {
   display: block;
-  line-height: 1.5;
-  font-family: var(--fonte-corpo);
-  white-space: pre-wrap;
+  line-height: 1.45;
+  font-family: ui-monospace, "SFMono-Regular", "Roboto Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  white-space: pre;
   color: var(--cor-texto-principal);
   transition: color var(--transicao-media);
 }
@@ -781,6 +785,7 @@
 
 .cifra-secao {
   display: inline-block;
+  align-self: flex-start;
   margin-top: var(--esp-5);
   margin-bottom: var(--esp-2);
   font-size: var(--texto-xs);
@@ -793,12 +798,16 @@
   transition: color var(--transicao-media), border-color var(--transicao-media);
 }
 
+.cifra-rotulo {
+  font-weight: 700;
+  color: var(--cor-marca-acento);
+}
+
 .cifra-acorde {
   color: var(--cor-marca-primaria);
   font-weight: 700;
   cursor: default;
   border-radius: 3px;
-  padding: 0 2px;
   transition:
     background-color var(--transicao-rapida),
     color var(--transicao-media);
@@ -820,6 +829,13 @@
   border-radius: var(--raio-lg);
   overflow: hidden;
   border: 1px solid var(--cor-borda-sutil);
+}
+
+.cifra-pdf-abrir {
+  display: block;
+  padding: var(--esp-3) var(--esp-4);
+  text-align: center;
+  font-weight: 600;
 }
 
 .cifra-pdf-frame {

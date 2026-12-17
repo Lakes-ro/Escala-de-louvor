@@ -407,13 +407,13 @@ function verificarRepeticoes(escalas) {
  *   descricao?: string,
  *   criadorCPF: string,
  * }} dados
- * @returns {Promise<number>} — id do evento criado
+ * @returns {Promise<{ok: boolean, id: number}>} — ok=false: ficou pendente (sem internet)
  */
-async function criarEventoDinamico(dados) {
-  const id = await DB.eventos.salvar({
-    ...dados,
-    aberto: true,
-  });
+async function criarEventoDinamico(dados, path) {
+  // Grava no servidor (para a equipe ver); sem internet fica pendente
+  // no aparelho e é reenviado por DB.sincronizarTudo.
+  const resultado = await DB.eventos.salvarRemoto({ ...dados, aberto: true }, path);
+  const id = resultado.evento?.id;
 
   // Notifica outros módulos sobre o novo evento
   document.dispatchEvent(new CustomEvent('7tom:evento-criado', {
@@ -422,7 +422,7 @@ async function criarEventoDinamico(dados) {
   }));
 
   console.info(`[Agenda 7° Tom] Evento criado: "${dados.titulo}" em ${dados.dataISO}`);
-  return id;
+  return { ok: resultado.ok, id };
 }
 
 /**
@@ -433,15 +433,16 @@ async function criarEventoDinamico(dados) {
  *   status:    'confirmado'|'talvez'|'nao-posso',
  *   mensagem?: string,
  * }} dados
- * @returns {Promise<void>}
+ * @returns {Promise<{ok: boolean}>}
  */
-async function responderEvento(dados) {
-  await DB.respostas.salvar(dados);
+async function responderEvento(dados, eventoRemotoId) {
+  const resultado = await DB.respostas.salvarRemoto(dados, eventoRemotoId);
 
   document.dispatchEvent(new CustomEvent('7tom:resposta-salva', {
     detail:  dados,
     bubbles: false,
   }));
+  return resultado;
 }
 
 /**

@@ -4,7 +4,9 @@
  *  Motor de Cifras: Parser · Transpositor · Renderizador
  *
  *  Funcionalidades:
- *    • Detecta acordes inline no texto da cifra (ex: [G] [Am] [F#m7])
+ *    • Lê os dois formatos: acordes em cima da letra (como nos sites
+ *      de cifra) e acordes entre colchetes no meio da letra ([G]Deus)
+ *    • Reconhece a notação brasileira: C7M, D7(9), Am7(b5), E7/9, Bº
  *    • Transpõe todos os acordes para qualquer tom com um clique
  *    • Renderiza a cifra em HTML com acordes destacados
  *    • Suporta sustenidos (#) e bemóis (b) com conversão automática
@@ -80,395 +82,387 @@ const NOME_TOM = Object.freeze({
 });
 
 
+
+
+/** Grafia preferida de cada tom (índice cromático → nome), como os músicos escrevem. */
+const TOM_MAIOR = Object.freeze(['C', 'Db', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B']);
+const TOM_MENOR = Object.freeze(['Cm', 'C#m', 'Dm', 'Ebm', 'Em', 'Fm', 'F#m', 'Gm', 'G#m', 'Am', 'Bbm', 'Bm']);
+
+
 /* ═══════════════════════════════════════════════════════════════════
-   ■ REGEX PARA DETECÇÃO DE ACORDES
+   ■ RECONHECIMENTO DE ACORDES
+   Aceita a notação usada no Brasil: C7M, D7(9), Am7(b5), E7/9, Bº,
+   C°, F#m7/E, Dsus4, G4, A2, C(add9), Bb7+, Cmaj7, Ebdim, D/F#…
 ═══════════════════════════════════════════════════════════════════ */
 
-/**
- * Detecta acordes no formato [Acorde] dentro do texto da cifra.
- * Exemplos válidos: [G] [Am] [C#m7] [F#/A#] [Bb/D] [G7M] [Em7(b5)]
- */
-const REGEX_ACORDE_COLCHETE = /\[([A-G][#b]?(?:m|M|maj|min|aug|dim|sus|add)?(?:\d+)?(?:[#b]\d+)?(?:\/[A-G][#b]?)?)\]/g;
+/** Um acorde sozinho (o texto inteiro precisa ser o acorde). */
+const REGEX_ACORDE = /^([A-G](?:#|b)?)((?:maj|min|dim|aug|sus|add|m|M|º|°|ø|\+|-|\d|\(|\)|#|b|,|\/(?:\d+|[A-G](?:#|b)?)(?=$|[^a-z]))*)$/;
 
-/**
- * Detecta a nota raiz de um acorde (ex: 'C#' de 'C#m7').
- */
+/** Acordes entre colchetes no meio da letra (formato ChordPro: "Deus [G]enviou"). */
+const REGEX_ACORDE_COLCHETE = /\[([A-G][#b]?[^\]\s]*)\]/g;
+
+/** Marcas que podem aparecer numa linha de acordes sem ser acorde. */
+const REGEX_MARCA_LINHA = /^(\||\|\||%|-+|\/|x\d+|\d+x|\(\d+x\)|\(x\d+\)|\.{2,}|:|\(|\))$/i;
+
+/** Rótulo de seção: [Intro], (Refrão), Ponte:, [Solo] … */
+const REGEX_ROTULO = /^(\[[^\]]+\]|\([^)]+\)|[A-Za-zÀ-ú][A-Za-zÀ-ú0-9 ]{1,20}:)/;
+
 const REGEX_NOTA_RAIZ = /^([A-G][#b]?)/;
 
-/**
- * Detecta se uma linha inteira contém apenas acordes e espaços.
- * Usado para distinguir linhas de acorde de linhas de letra.
- */
-const REGEX_LINHA_ACORDE = /^(\s*\[([A-G][#b]?[^\]]*)\])+\s*$/;
+function ehAcorde(texto) {
+  return REGEX_ACORDE.test(texto);
+}
+
+/** Tira parênteses, colchetes e pontuação em volta: "(C)" → "C", "G." → "G". */
+function _limparToken(texto) {
+  return texto.replace(/^[([]+/, '').replace(/[)\].,;]+$/, '');
+}
 
 
 /* ═══════════════════════════════════════════════════════════════════
-   ■ UTILITÁRIOS DE ACORDE
+   ■ UTILITÁRIOS DE NOTA E ACORDE
 ═══════════════════════════════════════════════════════════════════ */
 
-/**
- * Converte enarmônicos para forma canônica (Db→C#, Eb→D#, etc.)
- * mas respeita a preferência do tom destino.
- * @param {string} nota
- * @returns {string}
- */
 function normalizarNota(nota) {
-  const mapa = { 'Db': 'C#', 'Eb': 'D#', 'Gb': 'F#', 'Ab': 'G#', 'Bb': 'A#' };
+  const mapa = { 'Db': 'C#', 'Eb': 'D#', 'Gb': 'F#', 'Ab': 'G#', 'Bb': 'A#', 'Cb': 'B', 'Fb': 'E', 'E#': 'F', 'B#': 'C' };
   return mapa[nota] ?? nota;
 }
 
-/**
- * Retorna o índice cromático de uma nota (0–11).
- * @param {string} nota — ex: 'C', 'F#', 'Bb'
- * @returns {number} — -1 se não encontrado
- */
 function indiceCromatico(nota) {
-  const normalizada = normalizarNota(nota);
-  return CROMATICA_S.indexOf(normalizada);
+  return CROMATICA_S.indexOf(normalizarNota(nota));
 }
 
-/**
- * Retorna a nota no índice cromático, preferindo bemóis se o tom destino usar.
- * @param {number} indice   — 0–11
- * @param {string} tomDestino — para decidir # ou b
- * @returns {string}
- */
+/** Nota no índice, com bemol ou sustenido conforme o tom de destino. */
 function notaNoIndice(indice, tomDestino = '') {
   const idx = ((indice % 12) + 12) % 12;
-  if (TONS_COM_BEMOL.has(tomDestino)) {
-    return CROMATICA_B[idx];
-  }
-  return CROMATICA_S[idx];
+  return TONS_COM_BEMOL.has(tomDestino) ? CROMATICA_B[idx] : CROMATICA_S[idx];
 }
 
-/**
- * Extrai a nota raiz de um acorde completo.
- * @param {string} acorde — ex: 'C#m7', 'F#/A#'
- * @returns {string} — ex: 'C#'
- */
 function extrairRaiz(acorde) {
-  const match = acorde.match(REGEX_NOTA_RAIZ);
+  const match = String(acorde ?? '').match(REGEX_NOTA_RAIZ);
   return match ? match[1] : acorde;
 }
 
-/**
- * Transpõe uma única nota (sem sufixo) por N semitons.
- * @param {string} nota
- * @param {number} semitons
- * @param {string} tomDestino
- * @returns {string}
- */
+/** true quando o tom/acorde é menor (Am, F#m7, Bbm…), mas não maj/M. */
+function ehMenor(acorde) {
+  const sufixo = String(acorde ?? '').replace(REGEX_NOTA_RAIZ, '');
+  return /^m(?!aj)/.test(sufixo);
+}
+
+/** Nome do tom no índice dado, mantendo maior/menor, na grafia usual. */
+function nomeDoTom(indice, menor) {
+  const idx = ((indice % 12) + 12) % 12;
+  return (menor ? TOM_MENOR : TOM_MAIOR)[idx];
+}
+
 function transporNota(nota, semitons, tomDestino) {
   const idx = indiceCromatico(nota);
-  if (idx === -1) return nota; // nota desconhecida — devolve intacta
+  if (idx === -1) return nota;
   return notaNoIndice(idx + semitons, tomDestino);
 }
 
-/**
- * Transpõe um acorde completo (incluindo sufixo e baixo) por N semitons.
- * @param {string} acorde    — ex: 'C#m7/G#'
- * @param {number} semitons
- * @param {string} tomDestino
- * @returns {string}
- */
+/** Transpõe um acorde inteiro, incluindo o baixo (G/B → A/C#). Números após "/" (E7/9) ficam. */
 function transporAcorde(acorde, semitons, tomDestino) {
-  if (semitons === 0) return acorde;
-
-  // Trata baixo alternativo (ex: G/B → partes: 'G' e 'B')
-  const partes = acorde.split('/');
-
-  return partes.map(parte => {
-    const raizMatch = parte.match(REGEX_NOTA_RAIZ);
-    if (!raizMatch) return parte;
-
-    const raiz   = raizMatch[1];
-    const sufixo = parte.slice(raiz.length);
-    const novaRaiz = transporNota(raiz, semitons, tomDestino);
-    return novaRaiz + sufixo;
-  }).join('/');
+  if (!semitons) return acorde;
+  const m = acorde.match(/^([A-G][#b]?)(.*)$/);
+  if (!m) return acorde;
+  const [, raiz, resto] = m;
+  const restoTransposto = resto.replace(/\/([A-G][#b]?)/, (_, baixo) => '/' + transporNota(baixo, semitons, tomDestino));
+  return transporNota(raiz, semitons, tomDestino) + restoTransposto;
 }
 
-/**
- * Calcula a diferença em semitons entre dois tons.
- * @param {string} tomOrigem
- * @param {string} tomDestino
- * @returns {number} — 0–11
- */
+/** Semitons de um tom para outro (só as raízes contam). */
 function calcularSemitons(tomOrigem, tomDestino) {
-  const raizOrigem  = extrairRaiz(tomOrigem);
-  const raizDestino = extrairRaiz(tomDestino);
-  const idxOrigem   = indiceCromatico(raizOrigem);
-  const idxDestino  = indiceCromatico(raizDestino);
-
+  const idxOrigem  = indiceCromatico(extrairRaiz(tomOrigem));
+  const idxDestino = indiceCromatico(extrairRaiz(tomDestino));
   if (idxOrigem === -1 || idxDestino === -1) return 0;
-
   return ((idxDestino - idxOrigem) + 12) % 12;
 }
 
+
+/* ═══════════════════════════════════════════════════════════════════
+   ■ LEITURA DA CIFRA (linha a linha)
+═══════════════════════════════════════════════════════════════════ */
+
+const TIPO_LINHA = Object.freeze({
+  ACORDE: 'acorde',   // só acordes (formato de site: acordes em cima da letra)
+  LETRA:  'letra',    // letra, podendo ter [C] no meio
+  SECAO:  'secao',    // [Intro], (Refrão), Ponte:
+  VAZIA:  'vazia',
+});
+
 /**
- * Detecta o tom mais provável de uma cifra analisando os acordes.
- * Usa heurística simples: o acorde mais frequente é provavelmente o tom.
- * @param {string} textoCifra
- * @returns {string|null}
+ * Separa a linha em pedaços com a coluna em que cada um começa.
+ * @returns {{texto:string, col:number}[]}
  */
-function detectarTom(textoCifra) {
-  const acordes = [];
-  let match;
-  const regex = new RegExp(REGEX_ACORDE_COLCHETE.source, 'g');
+function _tokens(linha) {
+  const lista = [];
+  const re = /\S+/g;
+  let m;
+  while ((m = re.exec(linha)) !== null) lista.push({ texto: m[0], col: m.index });
+  return lista;
+}
 
-  while ((match = regex.exec(textoCifra)) !== null) {
-    acordes.push(match[1]);
+/** Tira o rótulo do começo da linha ("[Intro] G D" → rótulo "[Intro]", resto "  G D"). */
+function _separarRotulo(linha) {
+  const semEspaco = linha.trimStart();
+  const m = semEspaco.match(REGEX_ROTULO);
+  if (!m) return { rotulo: '', resto: linha };
+  // "[G]" e "(G)" são acordes, não rótulos
+  const miolo = m[1].replace(/^[[(]|[\])]$|:$/g, '').trim();
+  if (ehAcorde(miolo)) return { rotulo: '', resto: linha };
+  const inicio = linha.length - semEspaco.length;
+  const fim = inicio + m[1].length;
+  return { rotulo: m[1], resto: ' '.repeat(fim) + linha.slice(fim) };
+}
+
+/** Linha só com acordes (e marcas como |, x2, -)? Precisa de ao menos um acorde. */
+function _ehLinhaDeAcordes(linha) {
+  const tokens = _tokens(linha);
+  if (!tokens.length) return false;
+  let acordes = 0;
+  for (const { texto } of tokens) {
+    const limpo = _limparToken(texto);
+    if (ehAcorde(limpo)) acordes++;
+    else if (!REGEX_MARCA_LINHA.test(texto)) return false;
   }
+  return acordes > 0;
+}
 
+function classificarLinha(linha) {
+  const trimada = linha.trim();
+  if (!trimada) return TIPO_LINHA.VAZIA;
+  const { rotulo, resto } = _separarRotulo(linha);
+  if (rotulo && !resto.trim()) return TIPO_LINHA.SECAO;
+  if (_ehLinhaDeAcordes(resto)) return TIPO_LINHA.ACORDE;
+  return TIPO_LINHA.LETRA;
+}
+
+/** Todos os acordes da cifra, nos dois formatos, na ordem em que aparecem. */
+function extrairAcordes(textoCifra) {
+  const acordes = [];
+  for (const linha of String(textoCifra ?? '').split('\n')) {
+    if (classificarLinha(linha) === TIPO_LINHA.ACORDE) {
+      const { resto } = _separarRotulo(linha);
+      for (const { texto } of _tokens(resto)) {
+        const limpo = _limparToken(texto);
+        if (ehAcorde(limpo)) acordes.push(limpo);
+      }
+    } else {
+      for (const m of linha.matchAll(REGEX_ACORDE_COLCHETE)) {
+        if (ehAcorde(m[1])) acordes.push(m[1]);
+      }
+    }
+  }
+  return acordes;
+}
+
+
+/* ═══════════════════════════════════════════════════════════════════
+   ■ DETECÇÃO DO TOM
+   Pontua os 12 tons maiores pelos acordes do campo harmônico
+   (I ii iii IV V vi), com peso extra para o primeiro e o último
+   acorde. Se a música começa ou termina no vi, o tom é o relativo menor.
+═══════════════════════════════════════════════════════════════════ */
+function detectarTom(textoCifra) {
+  const acordes = extrairAcordes(textoCifra);
   if (!acordes.length) return null;
 
-  // Conta frequência de cada nota raiz
-  const freq = new Map();
-  acordes.forEach(acorde => {
-    const raiz = extrairRaiz(acorde);
-    freq.set(raiz, (freq.get(raiz) ?? 0) + 1);
-  });
+  const graus = [[0, false], [2, true], [4, true], [5, false], [7, false], [9, true]];
+  const info = acordes.map(a => ({ idx: indiceCromatico(extrairRaiz(a)), menor: ehMenor(a) }))
+    .filter(a => a.idx !== -1);
+  if (!info.length) return null;
+  const primeiro = info[0];
+  const ultimo   = info[info.length - 1];
 
-  // Retorna a nota raiz mais frequente
-  let maxFreq = 0;
-  let tomDetectado = null;
-  freq.forEach((contagem, nota) => {
-    if (contagem > maxFreq) {
-      maxFreq = contagem;
-      tomDetectado = nota;
+  let melhor = { pontos: -1, tonica: 0 };
+  for (let tonica = 0; tonica < 12; tonica++) {
+    let pontos = 0;
+    for (const a of info) {
+      const grau = ((a.idx - tonica) + 12) % 12;
+      if (graus.some(([g, menor]) => g === grau && menor === a.menor)) pontos += 1;
     }
-  });
-
-  return tomDetectado;
-}
-
-
-/* ═══════════════════════════════════════════════════════════════════
-   ■ TRANSPOSITORES DE TEXTO COMPLETO
-═══════════════════════════════════════════════════════════════════ */
-
-/**
- * Transpõe todos os acordes de um texto de cifra.
- * @param {string} textoCifra     — texto com acordes no formato [Acorde]
- * @param {number} semitons       — quantos semitons subir (positivo) ou descer (negativo)
- * @param {string} [tomDestino]   — tom destino (para decidir # ou b)
- * @returns {string}
- */
-function transporCifra(textoCifra, semitons, tomDestino = '') {
-  if (semitons === 0) return textoCifra;
-
-  return textoCifra.replace(
-    new RegExp(REGEX_ACORDE_COLCHETE.source, 'g'),
-    (_, acorde) => `[${transporAcorde(acorde, semitons, tomDestino)}]`
-  );
-}
-
-/**
- * Transpõe a cifra de um tom de origem para um tom de destino.
- * @param {string} textoCifra
- * @param {string} tomOrigem    — ex: 'G'
- * @param {string} tomDestino   — ex: 'A'
- * @returns {string}
- */
-function transporDeTomParaTom(textoCifra, tomOrigem, tomDestino) {
-  const semitons = calcularSemitons(tomOrigem, tomDestino);
-  return transporCifra(textoCifra, semitons, tomDestino);
-}
-
-
-/* ═══════════════════════════════════════════════════════════════════
-   ■ CÁLCULO DE CAPO
-═══════════════════════════════════════════════════════════════════ */
-
-/**
- * Sugere o uso de capo para facilitar a digitação.
- * Retorna até 3 opções: casa + tom real resultante.
- *
- * Exemplo: tom original G, musicista quer tocar fácil
- *   → capo 2 toca em A mas soa em G... na verdade:
- *   → capo 5 em D soa como G
- *
- * @param {string} tomOriginal — tom da cifra
- * @returns {Array<{ casa: number, tocarEm: string, soaEm: string }>}
- */
-function sugerirCapo(tomOriginal) {
-  const TONS_FACEIS = ['C', 'D', 'E', 'G', 'Am', 'Em', 'Dm'];
-  const sugestoes = [];
-
-  for (let casa = 1; casa <= 7; casa++) {
-    const idxOriginal = indiceCromatico(extrairRaiz(tomOriginal));
-    if (idxOriginal === -1) break;
-
-    // O tom para tocar é o original deslocado N semitons para baixo
-    const idxTocar = ((idxOriginal - casa) + 12) % 12;
-    const tocarEm  = notaNoIndice(idxTocar, '');
-
-    if (TONS_FACEIS.includes(tocarEm) || TONS_FACEIS.includes(tocarEm + 'm')) {
-      sugestoes.push({
-        casa,
-        tocarEm,
-        soaEm: tomOriginal,
-      });
-
-      if (sugestoes.length >= 3) break;
+    for (const a of [primeiro, ultimo]) {
+      if (a.idx === tonica && !a.menor) pontos += 1.5;
+      if (a.idx === (tonica + 9) % 12 && a.menor) pontos += 1.5;
     }
+    if (pontos > melhor.pontos) melhor = { pontos, tonica };
   }
 
+  const relativo = (melhor.tonica + 9) % 12;
+  const fechaNoMenor = [primeiro, ultimo].some(a => a.idx === relativo && a.menor);
+  const fechaNoMaior = [primeiro, ultimo].some(a => a.idx === melhor.tonica && !a.menor);
+  return fechaNoMenor && !fechaNoMaior ? nomeDoTom(relativo, true) : nomeDoTom(melhor.tonica, false);
+}
+
+
+/* ═══════════════════════════════════════════════════════════════════
+   ■ TRANSPOSIÇÃO DO TEXTO
+═══════════════════════════════════════════════════════════════════ */
+
+/** Transpõe uma linha de acordes mantendo cada acorde na sua coluna (em cima da sílaba). */
+function _transporLinhaDeAcordes(linha, semitons, tomDestino) {
+  const { rotulo, resto } = _separarRotulo(linha);
+  let saida = '';
+  if (rotulo) saida = linha.slice(0, linha.indexOf(rotulo) + rotulo.length);
+  for (const { texto, col } of _tokens(resto)) {
+    const novo = texto.replace(/[A-G][#b]?[^\s()[\].,;]*/, (acorde) => (
+      ehAcorde(acorde) ? transporAcorde(acorde, semitons, tomDestino) : acorde
+    ));
+    if (saida.length < col) saida += ' '.repeat(col - saida.length);
+    else if (saida.length && !saida.endsWith(' ')) saida += ' ';
+    saida += novo;
+  }
+  return saida;
+}
+
+function transporCifra(textoCifra, semitons, tomDestino = '') {
+  if (!semitons || !textoCifra) return textoCifra;
+  return textoCifra.split('\n').map(linha => {
+    if (classificarLinha(linha) === TIPO_LINHA.ACORDE) {
+      return _transporLinhaDeAcordes(linha, semitons, tomDestino);
+    }
+    return linha.replace(REGEX_ACORDE_COLCHETE, (inteiro, acorde) => (
+      ehAcorde(acorde) ? `[${transporAcorde(acorde, semitons, tomDestino)}]` : inteiro
+    ));
+  }).join('\n');
+}
+
+function transporDeTomParaTom(textoCifra, tomOrigem, tomDestino) {
+  return transporCifra(textoCifra, calcularSemitons(tomOrigem, tomDestino), tomDestino);
+}
+
+
+/* ═══════════════════════════════════════════════════════════════════
+   ■ CAPOTRASTE
+═══════════════════════════════════════════════════════════════════ */
+function sugerirCapo(tomOriginal) {
+  const idxOriginal = indiceCromatico(extrairRaiz(tomOriginal));
+  if (idxOriginal === -1) return [];
+  const menor = ehMenor(tomOriginal);
+  const FACEIS = menor ? ['Am', 'Em', 'Dm'] : ['C', 'D', 'E', 'G', 'A'];
+  const sugestoes = [];
+  for (let casa = 1; casa <= 7 && sugestoes.length < 3; casa++) {
+    const tocarEm = nomeDoTom(idxOriginal - casa, menor);
+    if (FACEIS.includes(tocarEm)) sugestoes.push({ casa, tocarEm, soaEm: tomOriginal });
+  }
   return sugestoes;
 }
 
 
 /* ═══════════════════════════════════════════════════════════════════
    ■ RENDERIZADOR HTML
-   Converte texto de cifra em HTML semântico e estilizável.
+   Fonte monoespaçada para o acorde ficar exatamente em cima da sílaba.
+   Acordes entre colchetes no meio da letra viram uma linha de acordes
+   em cima da letra. Todo texto é escapado.
 ═══════════════════════════════════════════════════════════════════ */
+const _ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+const _esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => _ESC[c]);
 
-/**
- * Tipos de linha para renderização diferenciada.
- */
-const TIPO_LINHA = Object.freeze({
-  ACORDE:  'acorde',
-  LETRA:   'letra',
-  SECAO:   'secao',   // [Intro], [Verso 1], [Refrão], etc.
-  VAZIA:   'vazia',
-});
-
-/**
- * Classifica uma linha da cifra.
- * @param {string} linha
- * @returns {string} — TIPO_LINHA
- */
-function classificarLinha(linha) {
-  const trimada = linha.trim();
-  if (!trimada) return TIPO_LINHA.VAZIA;
-
-  // Seção: linha entre parênteses ou colchetes sem nota musical
-  // ex: (Intro), [Refrão], [Verso 1]
-  if (/^\[?[^A-G\[]/.test(trimada) && /^\(.*\)$|^\[(?![A-G]).*\]$/.test(trimada)) {
-    return TIPO_LINHA.SECAO;
-  }
-
-  // Linha só de acordes: contém [X] e pouca ou nenhuma letra fora deles
-  const semAcordes = trimada.replace(REGEX_ACORDE_COLCHETE, '').trim();
-  const temAcordes = REGEX_ACORDE_COLCHETE.test(trimada);
-  REGEX_ACORDE_COLCHETE.lastIndex = 0; // reset
-
-  if (temAcordes && semAcordes.length === 0) return TIPO_LINHA.ACORDE;
-
-  return TIPO_LINHA.LETRA;
-}
-
-/**
- * Renderiza um acorde individual como HTML.
- * @param {string} acorde — sem colchetes
- * @returns {string}
- */
 function renderizarAcorde(acorde) {
-  return `<span class="cifra-acorde" data-acorde="${acorde}">${acorde}</span>`;
+  return `<span class="cifra-acorde">${_esc(acorde)}</span>`;
 }
 
-/**
- * Renderiza uma linha que mistura letra e acordes inline.
- * @param {string} linha
- * @returns {string}
- */
-function renderizarLinhaComAcordes(linha) {
-  return linha.replace(
-    new RegExp(REGEX_ACORDE_COLCHETE.source, 'g'),
-    (_, acorde) => renderizarAcorde(acorde)
-  );
+/** Linha de acordes: acordes destacados, espaços preservados. */
+function _htmlLinhaDeAcordes(linha) {
+  const { rotulo, resto } = _separarRotulo(linha);
+  let html = '';
+  let pos = 0;
+  if (rotulo) {
+    const inicio = linha.indexOf(rotulo);
+    html += _esc(linha.slice(0, inicio)) + `<span class="cifra-rotulo">${_esc(rotulo)}</span>`;
+    pos = inicio + rotulo.length;
+  }
+  for (const { texto, col } of _tokens(resto)) {
+    if (col < pos) continue;
+    html += _esc(resto.slice(pos, col));
+    const limpo = _limparToken(texto);
+    html += ehAcorde(limpo)
+      ? _esc(texto.slice(0, texto.indexOf(limpo))) + renderizarAcorde(limpo) + _esc(texto.slice(texto.indexOf(limpo) + limpo.length))
+      : _esc(texto);
+    pos = col + texto.length;
+  }
+  return html;
 }
 
-/**
- * Converte o texto completo de uma cifra em HTML pronto para exibição.
- *
- * @param {string}  textoCifra
- * @param {Object}  [opcoes]
- * @param {boolean} [opcoes.soLetra=false]    — omite linhas de acorde
- * @param {boolean} [opcoes.compacto=false]   — remove linhas vazias extras
- * @returns {string} — HTML string
- */
+/** "Deus [G]enviou" → { acordes: "     G", letra: "Deus enviou" } */
+function _separarColchetes(linha) {
+  let letra = '';
+  let acordes = '';
+  let ultimo = 0;
+  for (const m of linha.matchAll(REGEX_ACORDE_COLCHETE)) {
+    if (!ehAcorde(m[1])) continue;
+    letra += linha.slice(ultimo, m.index);
+    ultimo = m.index + m[0].length;
+    let col = letra.length;
+    if (acordes.length && acordes.length >= col) col = acordes.length + 1;
+    acordes += ' '.repeat(Math.max(0, col - acordes.length)) + m[1];
+  }
+  letra += linha.slice(ultimo);
+  return { acordes, letra };
+}
+
 function renderizarCifra(textoCifra, opcoes = {}) {
   const { soLetra = false, compacto = false } = opcoes;
-
   if (!textoCifra) return '<p class="cifra-vazia">Cifra não disponível.</p>';
 
-  const linhas = textoCifra.split('\n');
   const partes = [];
   let vaziaConsecutiva = 0;
+  const linhaHTML = (classe, html) => partes.push(`<span class="cifra-linha ${classe}">${html || '&nbsp;'}</span>`);
 
-  linhas.forEach(linha => {
+  for (const linha of textoCifra.replace(/\r/g, '').split('\n')) {
     const tipo = classificarLinha(linha);
 
-    // Em modo compacto, limita linhas vazias consecutivas a 1
     if (tipo === TIPO_LINHA.VAZIA) {
       vaziaConsecutiva++;
-      if (!compacto || vaziaConsecutiva <= 1) {
-        partes.push('<span class="cifra-linha cifra-linha-vazia">&nbsp;</span>');
-      }
-      return;
+      if (!compacto || vaziaConsecutiva <= 1) linhaHTML('cifra-linha-vazia', '');
+      continue;
     }
     vaziaConsecutiva = 0;
 
-    // Seção: [Verso 1], (Refrão), etc.
     if (tipo === TIPO_LINHA.SECAO) {
-      const texto = linha.trim().replace(/^\[|\]$/g, '').replace(/^\(|\)$/g, '');
-      partes.push(`<span class="cifra-linha cifra-secao">${texto}</span>`);
-      return;
+      const texto = linha.trim().replace(/^[[(]|[\])]$|:$/g, '');
+      partes.push(`<span class="cifra-linha cifra-secao">${_esc(texto)}</span>`);
+      continue;
     }
 
-    // Linha de acordes puros: omite se soLetra=true
     if (tipo === TIPO_LINHA.ACORDE) {
-      if (!soLetra) {
-        const html = renderizarLinhaComAcordes(linha);
-        partes.push(`<span class="cifra-linha cifra-linha-acorde">${html}</span>`);
+      if (soLetra) {
+        const { rotulo } = _separarRotulo(linha);
+        if (rotulo) partes.push(`<span class="cifra-linha cifra-secao">${_esc(rotulo.replace(/^[[(]|[\])]$|:$/g, ''))}</span>`);
+      } else {
+        linhaHTML('cifra-linha-acorde', _htmlLinhaDeAcordes(linha));
       }
-      return;
+      continue;
     }
 
-    // Linha de letra (pode ter acordes inline)
-    const html = renderizarLinhaComAcordes(linha);
-    partes.push(`<span class="cifra-linha cifra-linha-letra">${html}</span>`);
-  });
+    const { acordes, letra } = _separarColchetes(linha);
+    if (acordes && !soLetra) linhaHTML('cifra-linha-acorde', _htmlLinhaDeAcordes(acordes));
+    linhaHTML('cifra-linha-letra', _esc(letra));
+  }
 
-  return `<div class="cifra-corpo">${partes.join('\n')}</div>`;
+  return `<div class="cifra-corpo">${partes.join('')}</div>`;
 }
 
 
 /* ═══════════════════════════════════════════════════════════════════
    ■ COMPONENTE DE CIFRA INTERATIVA
-   Gerencia o DOM de uma cifra com controles de tom e modo.
 ═══════════════════════════════════════════════════════════════════ */
-
-/**
- * Cria e gerencia um componente de cifra interativo em um elemento container.
- *
- * @param {HTMLElement} container — onde a cifra será renderizada
- * @param {Object}      musica    — objeto do DB com { titulo, tom, cifra }
- * @returns {Object}              — instância com métodos de controle
- */
 function criarComponenteCifra(container, musica) {
   if (!container || !musica) return null;
 
-  let tomAtual   = musica.tom || detectarTom(musica.cifra) || 'C';
-  let tomOriginal = tomAtual;
-  let soLetra    = false;
-  let tamanhoFonte = 16; // px
-
+  let tomOriginal  = musica.tom || detectarTom(musica.cifra) || 'C';
+  let tomAtual     = tomOriginal;
+  let soLetra      = false;
+  let tamanhoFonte = 16;
   const MIN_FONTE = 12;
-  const MAX_FONTE = 24;
+  const MAX_FONTE = 28;
 
-  /**
-   * Re-renderiza a cifra no container com o estado atual.
-   */
   function renderizar() {
-    const cifraTransposta = tomAtual !== tomOriginal
+    const texto = tomAtual !== tomOriginal
       ? transporDeTomParaTom(musica.cifra, tomOriginal, tomAtual)
       : musica.cifra;
 
-    const html = renderizarCifra(cifraTransposta, { soLetra });
-
-    // Mantém o container de cifra sem recriar os controles
     let corpoEl = container.querySelector('.cifra-wrapper');
     if (!corpoEl) {
       container.innerHTML = '';
@@ -476,62 +470,48 @@ function criarComponenteCifra(container, musica) {
       corpoEl.className = 'cifra-wrapper';
       container.appendChild(corpoEl);
     }
-
-    corpoEl.innerHTML = html;
+    corpoEl.innerHTML = renderizarCifra(texto, { soLetra });
     corpoEl.style.fontSize = `${tamanhoFonte}px`;
 
-    // Emite evento de renderização para outros módulos
     container.dispatchEvent(new CustomEvent('cifra:renderizada', {
       detail: { tomAtual, tomOriginal, soLetra },
       bubbles: true,
     }));
   }
 
-  /**
-   * Transpõe N semitons em relação ao tom original.
-   * @param {number} delta — +1, -1, ou quantidade específica
-   */
+  /** Sobe/desce meio tom mantendo maior/menor (Am +1 → Bbm). */
   function transporPor(delta) {
-    const idxAtual = indiceCromatico(extrairRaiz(tomAtual));
-    if (idxAtual === -1) return;
-
-    const novoIdx  = ((idxAtual + delta) + 12) % 12;
-    const usaBemol = TONS_COM_BEMOL.has(tomAtual);
-    tomAtual = usaBemol ? CROMATICA_B[novoIdx] : CROMATICA_S[novoIdx];
+    const idx = indiceCromatico(extrairRaiz(tomAtual));
+    if (idx === -1) return;
+    tomAtual = nomeDoTom(idx + delta, ehMenor(tomAtual));
     renderizar();
   }
 
-  function aumentarFonte() {
-    if (tamanhoFonte < MAX_FONTE) { tamanhoFonte += 1; renderizar(); }
-  }
-
-  function diminuirFonte() {
-    if (tamanhoFonte > MIN_FONTE) { tamanhoFonte -= 1; renderizar(); }
-  }
-
-  function alternarSoLetra() {
-    soLetra = !soLetra;
+  /** Vai direto para um tom escolhido no seletor. */
+  function definirTom(tom) {
+    if (indiceCromatico(extrairRaiz(tom)) === -1) return;
+    tomAtual = tom;
     renderizar();
   }
 
-  function resetarTom() {
-    tomAtual = tomOriginal;
-    renderizar();
-  }
+  function aumentarFonte() { if (tamanhoFonte < MAX_FONTE) { tamanhoFonte += 1; renderizar(); } }
+  function diminuirFonte() { if (tamanhoFonte > MIN_FONTE) { tamanhoFonte -= 1; renderizar(); } }
+  function alternarSoLetra() { soLetra = !soLetra; renderizar(); }
+  function resetarTom() { tomAtual = tomOriginal; renderizar(); }
 
-  // Renderiza na primeira chamada
   renderizar();
 
   return {
     renderizar,
     transporPor,
+    definirTom,
     aumentarFonte,
     diminuirFonte,
     alternarSoLetra,
     resetarTom,
-    get tomAtual()   { return tomAtual; },
-    get tomOriginal(){ return tomOriginal; },
-    get soLetra()    { return soLetra; },
+    get tomAtual()    { return tomAtual; },
+    get tomOriginal() { return tomOriginal; },
+    get soLetra()     { return soLetra; },
     get tamanhoFonte(){ return tamanhoFonte; },
   };
 }
@@ -547,9 +527,12 @@ export const Cifras = {
   CROMATICA_S,
   CROMATICA_B,
 
-  // Utilitários de notas e acordes
+  // Notas e acordes
+  ehAcorde,
+  ehMenor,
   indiceCromatico,
   extrairRaiz,
+  extrairAcordes,
   transporNota,
   transporAcorde,
   calcularSemitons,

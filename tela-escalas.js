@@ -19,6 +19,7 @@ import { Auth }   from './auth.js';
 import { Router } from './router.js';
 import { DB }     from './db.js';
 import { Agenda } from './agenda.js';
+import { esc } from './seguranca.js';
 
 const ID_TELA = 'tela-escalas';
 
@@ -165,7 +166,7 @@ function htmlItemEscala(item, podeGer, isoHoje) {
           <span class="badge ${badgeCls}">${labelTipo}</span>
           ${ehHoje ? '<span class="badge badge-hoje">Hoje</span>' : ''}
         </div>
-        <span class="escala-item-titulo">${item.titulo}</span>
+        <span class="escala-item-titulo">${esc(item.titulo)}</span>
         <span class="escala-item-hora">${item.hora}</span>
 
         ${temEscala ? `
@@ -187,14 +188,14 @@ function htmlItemEscala(item, podeGer, isoHoje) {
             type="button"
             data-navegar="escala"
             data-params='{"id":"${item.escalaId}"}'
-            aria-label="Ver escala de ${item.titulo}">
+            aria-label="Ver escala de ${esc(item.titulo)}">
             ${IC.seta}
           </button>
         ` : podeGer ? `
           <button class="btn-acao-pequeno escala-item-btn-criar"
             type="button"
-            data-item='${JSON.stringify({ tipo: item.tipo, tipoCulto: item.tipoCulto, titulo: item.titulo, dataISO: item.dataISO, hora: item.hora })}'
-            aria-label="Criar escala para ${item.titulo}">
+            data-item='${esc(JSON.stringify({ tipo: item.tipo, tipoCulto: item.tipoCulto, titulo: item.titulo, dataISO: item.dataISO, hora: item.hora }))}'
+            aria-label="Criar escala para ${esc(item.titulo)}">
             ${IC.mais} Criar
           </button>
         ` : ''}
@@ -372,7 +373,7 @@ async function renderizar() {
   } catch (erro) {
     console.error('[TelaEscalas 7° Tom]', erro);
     tela.innerHTML = `<div class="inner-page">
-      <p class="dash-erro">${erro.message}</p>
+      <p class="dash-erro">${esc(erro.message)}</p>
     </div>`;
   }
 }
@@ -426,7 +427,7 @@ async function _criarEscalaRapida(item) {
       'domingo-noite':  '19:00',
       'quarta-noite':   '19:30',
     };
-    const id = await DB.escalas.salvar({
+    const { escala } = await DB.escalas.salvarRemoto({
       tipo:        item.tipo ?? 'culto',
       tipoCulto:   item.tipoCulto,
       titulo:      item.titulo,
@@ -434,8 +435,8 @@ async function _criarEscalaRapida(item) {
       horaInicio:  item.hora ?? HORAS_PADRAO[item.tipoCulto] ?? '09:00',
       musicaIds:   [],
       observacoes: '',
-    });
-    Router.navegar('escala', { id: String(id) });
+    }, Auth.usuario?.path);
+    Router.navegar('escala', { id: String(escala.id) });
   } catch (e) {
     console.error('[TelaEscalas] Erro ao criar escala rápida:', e);
   }
@@ -490,9 +491,9 @@ function _abrirModalEscala(tela) {
     if (btn) { btn.disabled = true; btn.textContent = 'Criando…'; }
 
     try {
-      const id = await DB.escalas.salvar(dados);
+      const { escala } = await DB.escalas.salvarRemoto(dados, Auth.usuario?.path);
       fechar();
-      Router.navegar('escala', { id: String(id) });
+      Router.navegar('escala', { id: String(escala.id) });
     } catch (e) {
       console.error('[TelaEscalas] Erro ao criar:', e);
       if (btn) { btn.disabled = false; btn.textContent = 'Tentar novamente'; }
@@ -510,6 +511,10 @@ function init() {
   garantirTelaNoDom();
   document.addEventListener('7tom:rota-entrada', ev => {
     if (ev.detail.rota === 'escalas') renderizar();
+  });
+  // Dados novos do servidor: redesenha se a tela estiver aberta e sem janela aberta.
+  document.addEventListener('7tom:dados-atualizados', () => {
+    if (Router.rotaAtual === 'escalas' && !document.querySelector('.modal-overlay')) renderizar();
   });
 }
 
