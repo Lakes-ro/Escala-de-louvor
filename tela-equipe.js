@@ -240,7 +240,8 @@ function htmlFormMembro(membro = null) {
               placeholder="000.000.000-00"
               ${edit ? 'readonly aria-describedby="cpf-readonly-aviso"' : ''}
               autocomplete="off" />
-            ${edit ? `<span id="cpf-readonly-aviso" class="campo-dica">O CPF não pode ser alterado.</span>` : ''}
+            ${edit ? `<span id="cpf-readonly-aviso" class="campo-dica">O CPF não pode ser alterado.</span>`
+              : ehRootLogado ? `<span class="campo-dica">Um CPF pode ter até duas contas com papéis diferentes (ex.: a sua de administrador e outra de músico). No login, a senha decide qual conta abre.</span>` : ''}
             <span class="campo-erro" id="fm-cpf-erro" hidden></span>
           </div>
           <div class="campo-grupo">
@@ -681,7 +682,11 @@ function _abrirModal(tela, membro) {
           return;
         }
 
-        await DB.usuarios.salvar({ cpf, nome, papel, instrumentos, ativo: true });
+        // A chave local dos outros membros é o uid. Usar o CPF aqui sobrescreveria
+        // a própria conta quando o administrador cria a 2ª conta do mesmo CPF.
+        if (resultado.uid) {
+          await DB.usuarios.salvar({ cpf: resultado.uid, uid: resultado.uid, nome, papel, instrumentos, ativo: true });
+        }
 
         window.__7tomToast?.exibir(
           `${nome} foi convidado! Senha provisória: ${resultado.senhaTemporaria || senhaInicial.trim()} — combine com a pessoa.`,

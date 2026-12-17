@@ -266,6 +266,7 @@ function htmlNo(no, termo) {
         <div class="membro-card-badges">
           <span class="badge ${PAPEL_COR[no.papel] ?? ''}">${PAPEL_LABEL[no.papel] ?? esc(no.papel)}</span>
           ${status.join('')}
+          ${no.contaDupla ? '<span class="badge acessos-badge-aviso" title="Este CPF tem duas contas">2 contas neste CPF</span>' : ''}
           ${total ? `<span class="badge">${total} ${total === 1 ? 'cadastrado' : 'cadastrados'}</span>` : ''}
         </div>
         ${podeGerenciar(no) ? `

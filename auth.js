@@ -374,7 +374,7 @@ async function criarUsuario(cpfNovo, nomeNovo, papelNovo, senhaAdminConfirmacao,
     return { ok: false, erro: resultado?.mensagem ?? 'Não foi possível criar o membro.' };
   }
 
-  return { ok: true, senhaTemporaria: resultado.senha_temporaria ?? null };
+  return { ok: true, senhaTemporaria: resultado.senha_temporaria ?? null, uid: resultado.uid ?? null };
 }
 
 function init() {
