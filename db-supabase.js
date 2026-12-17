@@ -95,6 +95,7 @@ const _linhaMembro = (m) => ({
   instrumento_principal: m.instrumentoPrincipal ?? '', instrumentos: m.instrumentos ?? [],
   path: m.path ?? _eu?.path ?? '', ativo: m.ativo !== false, senha_provisoria: !!m.senhaProvisoria,
   cpf_mascarado: m.cpfMascarado ?? null,   // só vem para Diretor(a)/root, já mascarado pelo servidor
+  escalavel: m.escalavel !== false,         // false = conta de gestão de quem tem conta de músico no mesmo CPF
 });
 const _linhaMusica = (m) => ({
   id: m.id, titulo: m.titulo, autor: m.autor, tom: m.tom, cifra: m.cifra,

@@ -629,7 +629,9 @@ async function _abrirModalAlocar(tela, escalaId) {
   }
 
   const cpfsAtuais  = new Set(alocacoesAtuais.map(a => a.cpf));
-  const disponiveis = todosUsuarios.filter(u => !cpfsAtuais.has(u.cpf));
+  // Quem tem conta de gestão e conta de músico no mesmo CPF só aparece pela
+  // conta de músico (o servidor também redireciona, por segurança).
+  const disponiveis = todosUsuarios.filter(u => !cpfsAtuais.has(u.cpf) && u.escalavel !== false);
 
   tela.insertAdjacentHTML('beforeend', htmlModalAlocarPasso1(disponiveis));
 

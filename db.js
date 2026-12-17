@@ -450,6 +450,7 @@ const usuarios = {
             senhaProvisoria:       remoto.senha_provisoria,
             uid:                   remoto.uid ?? local?.uid ?? null,
             cpfMascarado:          remoto.cpf_mascarado ?? null,
+            escalavel:             remoto.escalavel !== false,
             atualizadoEm:          new Date().toISOString(),
           });
         };
