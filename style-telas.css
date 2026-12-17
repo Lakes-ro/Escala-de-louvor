@@ -978,3 +978,30 @@ body:has(.nav-inferior:not([hidden])) .tela.tela-ativa {
   .acessos-registro,
   .acessos-resumo-card { box-shadow: none; }
 }
+
+.acessos-igreja { width: 100%; margin-bottom: var(--esp-4); }
+
+.acessos-no-acoes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--esp-2);
+  margin-top: var(--esp-2);
+}
+
+.acessos-modal-texto {
+  font-size: var(--texto-sm);
+  color: var(--cor-texto-secundario);
+  margin-bottom: var(--esp-4);
+}
+
+.acessos-senha {
+  font-family: ui-monospace, monospace;
+  font-size: var(--texto-lg);
+  color: var(--cor-texto-principal);
+  user-select: all;
+}
+
+@media print {
+  .acessos-no-acoes,
+  .acessos-igreja { display: none !important; }
+}

@@ -312,3 +312,17 @@ export const temSessaoRemota = () => !!_token;
 export function carregarAcessos(limite = 300) {
   return _api('api_acessos', { token_input: _token, limite_input: limite });
 }
+
+/** Gera uma nova senha provisória para um membro (pede a senha de quem gerencia). */
+export function redefinirSenhaMembro(uid, senhaConfirmacao) {
+  return _api('api_redefinir_senha_membro', {
+    token_input: _token, senha_confirmacao_input: senhaConfirmacao, membro_uid_input: uid,
+  });
+}
+
+/** Desconecta todos os aparelhos de um membro (pede a senha de quem gerencia). */
+export function encerrarSessoesMembro(uid, senhaConfirmacao) {
+  return _api('api_encerrar_sessoes_membro', {
+    token_input: _token, senha_confirmacao_input: senhaConfirmacao, membro_uid_input: uid,
+  });
+}

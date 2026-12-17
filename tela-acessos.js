@@ -26,7 +26,7 @@
 
 import { Auth }   from './auth.js';
 import { Router } from './router.js';
-import { carregarAcessos } from './db-supabase.js';
+import { carregarAcessos, redefinirSenhaMembro, encerrarSessoesMembro } from './db-supabase.js';
 
 const ID_TELA = 'tela-acessos';
 
@@ -46,13 +46,14 @@ const PAPEL_COR   = Object.freeze({
 const GRUPOS = Object.freeze({
   entradas:   new Set(['entrou', 'saiu', 'primeiro_acesso']),
   alertas:    new Set(['login_falhou', 'login_bloqueado', 'login_recusado']),
-  alteracoes: new Set(['criou', 'excluiu', 'papel', 'desativou', 'reativou', 'redefiniu_senha', 'trocou_senha', 'mudou_local', 'editou']),
+  alteracoes: new Set(['criou', 'excluiu', 'papel', 'desativou', 'reativou', 'redefiniu_senha', 'trocou_senha', 'mudou_local', 'editou', 'desconectou']),
 });
 
 const _estado = {
   aba: 'cascata',          // 'cascata' | 'historico'
   filtro: 'todos',         // 'todos' | 'entradas' | 'alertas' | 'alteracoes'
   busca: '',
+  igreja: '',              // filtro por igreja (só root): path ou ''
   dados: null,             // { membros, registro, servidorEm }
   abertos: new Set(),      // uids recolhidos/expandidos na árvore
 };
@@ -113,6 +114,21 @@ function rotuloDia(iso) {
 }
 
 const DIAS_7 = 7 * 86400000;
+
+/** Mesma regra do banco: root gerencia todos; líderes só Músico/Convidado. */
+function podeGerenciar(m) {
+  if (m.uid === Auth.usuario?.uid) return false;
+  return ehRoot() || m.papel === 'musico' || m.papel === 'convidado';
+}
+
+/** Igrejas (paths) presentes na lista, para o filtro do administrador. */
+const igrejas = (membros) => [...new Set(membros.map(m => m.path).filter(Boolean))].sort();
+
+function membrosFiltrados() {
+  const { membros } = _estado.dados;
+  if (!_estado.igreja) return membros;
+  return membros.filter(m => m.path === _estado.igreja || m.path?.startsWith(_estado.igreja + '.'));
+}
 
 /* ═══════════════════════════════════════════════════════════════════
    ■ DOM
@@ -252,6 +268,12 @@ function htmlNo(no, termo) {
           ${status.join('')}
           ${total ? `<span class="badge">${total} ${total === 1 ? 'cadastrado' : 'cadastrados'}</span>` : ''}
         </div>
+        ${podeGerenciar(no) ? `
+        <div class="acessos-no-acoes">
+          <button class="btn-acao-pequeno" type="button" data-acao="editar" data-uid="${esc(no.uid)}">Editar</button>
+          <button class="btn-acao-pequeno" type="button" data-acao="senha" data-uid="${esc(no.uid)}">Nova senha</button>
+          ${no.sessoes > 0 ? `<button class="btn-acao-pequeno" type="button" data-acao="desconectar" data-uid="${esc(no.uid)}">Desconectar</button>` : ''}
+        </div>` : ''}
       </div>
     </div>`;
 
@@ -306,6 +328,7 @@ function descreverEvento(r) {
     case 'mudou_local':     return { tipo: 'acao',   texto: `${ator} mudou a igreja de ${alvo}`,
                                      extra: ehRoot() ? String(r.detalhe ?? '').split(' → ').map(formatarPath).join('  ⟶  ') : '' };
     case 'editou':          return { tipo: 'acao',   texto: `${ator} editou os dados de ${alvo}`, extra: r.detalhe ?? '' };
+    case 'desconectou':     return { tipo: 'alerta', texto: `${ator} desconectou os aparelhos de ${alvo}`, extra: r.detalhe ?? '' };
     default:                return { tipo: 'neutro', texto: `${esc(r.acao)} — ${alvo}` };
   }
 }
@@ -313,8 +336,10 @@ function descreverEvento(r) {
 function filtrarRegistro(registro) {
   const termo = normalizar(_estado.busca);
   const grupo = GRUPOS[_estado.filtro];
+  const daIgreja = _estado.igreja ? new Set(membrosFiltrados().map(m => m.uid)) : null;
   return registro.filter(r =>
     (!grupo || grupo.has(r.acao)) &&
+    (!daIgreja || daIgreja.has(r.alvoUid)) &&
     (!termo || normalizar(r.alvoNome).includes(termo) || normalizar(r.atorNome).includes(termo)));
 }
 
@@ -366,8 +391,25 @@ function htmlHistorico(registro) {
    ■ RENDERIZAÇÃO
 ═══════════════════════════════════════════════════════════════════ */
 function htmlConteudo() {
-  const { membros, registro } = _estado.dados;
-  return _estado.aba === 'cascata' ? htmlCascata(membros) : htmlHistorico(registro);
+  return _estado.aba === 'cascata' ? htmlCascata(membrosFiltrados()) : htmlHistorico(_estado.dados.registro);
+}
+
+function htmlFiltroIgreja() {
+  if (!ehRoot()) return '';
+  const lista = igrejas(_estado.dados.membros);
+  if (lista.length < 2) return '';
+  return `
+    <label class="campo-label" for="acessos-igreja">Igreja / região</label>
+    <select id="acessos-igreja" class="cifra-tom-select acessos-igreja">
+      <option value="">Todas as igrejas</option>
+      ${lista.map(p => `<option value="${esc(p)}" ${p === _estado.igreja ? 'selected' : ''}>${esc(formatarPath(p))}</option>`).join('')}
+    </select>`;
+}
+
+function atualizarTudo() {
+  const resumo = document.getElementById('acessos-resumo');
+  if (resumo) resumo.innerHTML = htmlResumo(membrosFiltrados());
+  atualizarConteudo();
 }
 
 function atualizarConteudo() {
@@ -412,7 +454,7 @@ async function renderizar() {
   };
 
   const regraCascata = ehRoot()
-    ? 'Você cadastra os líderes (Diretor e Associado) e escolhe a igreja de cada um. Cada líder cadastra os Músicos e Convidados da própria igreja.'
+    ? 'Como administrador você vê e controla todas as igrejas. Você cadastra os líderes (Diretor e Associado) e escolhe a igreja de cada um; cada líder cadastra os Músicos e Convidados da própria igreja.'
     : 'Você cadastra e gerencia os Músicos e Convidados da sua igreja. Novos líderes são cadastrados pelo administrador.';
 
   tela.innerHTML = `
@@ -420,7 +462,8 @@ async function renderizar() {
       ${htmlNavEquipe('acessos')}
       <p class="campo-dica acessos-regra">${regraCascata}</p>
 
-      ${htmlResumo(_estado.dados.membros)}
+      ${htmlFiltroIgreja()}
+      <div id="acessos-resumo">${htmlResumo(membrosFiltrados())}</div>
 
       <div class="filtro-grupo acessos-visoes" role="tablist" aria-label="Visões de acesso">
         <button class="filtro-btn ${_estado.aba === 'cascata' ? 'filtro-btn-ativo' : ''}" role="tab"
@@ -454,6 +497,11 @@ function vincularEventos(tela) {
     atualizarConteudo();
   }));
 
+  tela.querySelector('#acessos-igreja')?.addEventListener('change', ev => {
+    _estado.igreja = ev.target.value;
+    atualizarTudo();
+  });
+
   let timer;
   tela.querySelector('#input-busca-acessos')?.addEventListener('input', ev => {
     clearTimeout(timer);
@@ -464,6 +512,14 @@ function vincularEventos(tela) {
   tela.querySelector('#acessos-conteudo')?.addEventListener('click', ev => {
     const filtro = ev.target.closest('[data-filtro]');
     if (filtro) { _estado.filtro = filtro.dataset.filtro; atualizarConteudo(); return; }
+    const acao = ev.target.closest('[data-acao]');
+    if (acao) {
+      const membro = _estado.dados.membros.find(m => m.uid === acao.dataset.uid);
+      if (!membro) return;
+      if (acao.dataset.acao === 'editar') Router.navegar('equipe', { busca: membro.nome });
+      else abrirModalAcao(tela, acao.dataset.acao, membro);
+      return;
+    }
     const alternar = ev.target.closest('[data-alternar]');
     if (alternar) {
       const chave = `fechado:${alternar.dataset.alternar}`;
@@ -471,6 +527,90 @@ function vincularEventos(tela) {
       atualizarConteudo();
     }
   });
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   ■ AÇÕES DO ADMINISTRADOR / LÍDER (nova senha, desconectar)
+═══════════════════════════════════════════════════════════════════ */
+const ACOES = {
+  senha: {
+    titulo: 'Gerar nova senha',
+    texto: (m) => `Uma senha provisória nova será criada para <strong>${esc(m.nome)}</strong>. A senha atual deixa de funcionar, os aparelhos dela são desconectados e no próximo acesso ela cria uma senha própria.`,
+    botao: 'Gerar nova senha',
+    executar: (m, senha) => redefinirSenhaMembro(m.uid, senha),
+    sucesso: (m, d) => `Nova senha provisória de ${esc(m.nome)}: <strong class="acessos-senha">${esc(d.senhaTemporaria)}</strong><br>Passe para a pessoa pessoalmente ou por mensagem privada.`,
+  },
+  desconectar: {
+    titulo: 'Desconectar aparelhos',
+    texto: (m) => `Todos os aparelhos conectados na conta de <strong>${esc(m.nome)}</strong> serão desconectados. A pessoa continua com a mesma senha e pode entrar de novo.`,
+    botao: 'Desconectar',
+    executar: (m, senha) => encerrarSessoesMembro(m.uid, senha),
+    sucesso: (m, d) => `${esc(m.nome)} foi desconectada de ${d.aparelhos ?? 0} aparelho(s).`,
+  },
+};
+
+function abrirModalAcao(tela, tipo, membro) {
+  const cfg = ACOES[tipo];
+  if (!cfg) return;
+  document.getElementById('modal-acesso-acao')?.remove();
+  tela.insertAdjacentHTML('beforeend', `
+    <div class="modal-overlay" id="modal-acesso-acao" role="dialog" aria-modal="true" aria-labelledby="maa-titulo">
+      <div class="modal-caixa" style="max-width:420px">
+        <div class="modal-cabecalho">
+          <h2 id="maa-titulo">${cfg.titulo}</h2>
+          <button class="btn-icone" type="button" data-fechar aria-label="Fechar">
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+        </div>
+        <div id="maa-corpo">
+          <p class="acessos-modal-texto">${cfg.texto(membro)}</p>
+          <form id="maa-form" novalidate>
+            <div class="campo-grupo">
+              <label class="campo-label" for="maa-senha">Confirme sua senha *</label>
+              <input id="maa-senha" class="campo-input" type="password" required
+                autocomplete="current-password" placeholder="Sua própria senha de acesso" />
+            </div>
+            <p id="maa-erro" class="campo-erro" hidden role="alert"></p>
+            <div class="modal-rodape">
+              <button type="button" class="btn-secundario" data-fechar>Cancelar</button>
+              <button type="submit" class="btn-primario" id="maa-ok">${cfg.botao}</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>`);
+
+  const modal = document.getElementById('modal-acesso-acao');
+  let mudou = false;
+  const fechar = () => { modal.remove(); if (mudou) renderizar(); };
+  modal.querySelectorAll('[data-fechar]').forEach(b => b.addEventListener('click', fechar));
+  modal.addEventListener('click', ev => { if (ev.target === modal) fechar(); });
+
+  modal.querySelector('#maa-form').addEventListener('submit', async ev => {
+    ev.preventDefault();
+    const senha = modal.querySelector('#maa-senha').value;
+    const erro  = modal.querySelector('#maa-erro');
+    const btn   = modal.querySelector('#maa-ok');
+    erro.hidden = true;
+    if (!senha.trim()) { erro.textContent = 'Digite sua senha.'; erro.hidden = false; return; }
+
+    btn.disabled = true; btn.textContent = 'Aguarde…';
+    const r = await cfg.executar(membro, senha);
+    const msg = r.error?.message || r.data?.erro;
+    if (msg) {
+      erro.textContent = /fetch|network/i.test(msg) ? 'Sem conexão. Tente de novo.' : msg;
+      erro.hidden = false;
+      btn.disabled = false; btn.textContent = cfg.botao;
+      return;
+    }
+    mudou = true;
+    modal.querySelector('#maa-corpo').innerHTML = `
+      <p class="acessos-modal-texto">${cfg.sucesso(membro, r.data ?? {})}</p>
+      <div class="modal-rodape"><button type="button" class="btn-primario" data-fechar>Fechar</button></div>`;
+    modal.querySelectorAll('[data-fechar]').forEach(b => b.addEventListener('click', fechar));
+  });
+
+  requestAnimationFrame(() => modal.querySelector('#maa-senha')?.focus());
 }
 
 function init() {

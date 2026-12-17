@@ -746,7 +746,10 @@ function _abrirModal(tela, membro) {
 function init() {
   garantirTelaNoDom();
   document.addEventListener('7tom:rota-entrada', ev => {
-    if (ev.detail.rota === 'equipe') renderizar();
+    if (ev.detail.rota !== 'equipe') return;
+    // Vindo da aba Acessos ("Editar"): já abre filtrado pelo nome.
+    if (typeof ev.detail.params?.busca === 'string') _estado.termoBusca = ev.detail.params.busca;
+    renderizar();
   });
 }
 
