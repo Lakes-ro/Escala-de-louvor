@@ -20,6 +20,7 @@ import { Router } from './router.js';
 import { DB }     from './db.js';
 import { Agenda } from './agenda.js';
 import { esc } from './seguranca.js';
+import { Cifras } from './cifras.js';
 
 const ID_TELA = 'tela-escala';
 
@@ -31,6 +32,7 @@ const IC = Object.freeze({
   mais:     `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>`,
   lixo:     `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>`,
   aviso:    `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>`,
+  whatsapp: `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M21 11.5a8.4 8.4 0 0 1-12.6 7.3L3 20.5l1.8-5.2A8.4 8.4 0 1 1 21 11.5z"/><path d="M9 9.5c.3 1.6 1.9 3.6 4.2 4.6l1.2-1.2 2 .9-.4 1.6c-3.4.4-7.7-3.5-7.6-6.7l1.6-.4.9 2z"/></svg>`,
   imprimir: `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>`,
   fechar:   `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`,
   busca:    `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>`,
@@ -84,9 +86,9 @@ function htmlCabecalho(escala, itemAgenda, podeGerenciar) {
         ${IC.voltar}
       </button>
       <div class="escala-cab-info">
-        <span class="escala-cab-label">${label}</span>
-        <h1 class="escala-cab-titulo">${escala.titulo || label}</h1>
-        <p class="escala-cab-meta">${dataBR}${hora ? ' · ' + hora : ''}</p>
+        <span class="escala-cab-label">${esc(label)}</span>
+        <h1 class="escala-cab-titulo">${esc(escala.titulo || label)}</h1>
+        <p class="escala-cab-meta">${esc(dataBR)}${hora ? ' · ' + esc(hora) : ''}</p>
       </div>
       ${podeGerenciar ? `
         <button class="btn-icone" id="btn-editar-escala"
@@ -94,6 +96,10 @@ function htmlCabecalho(escala, itemAgenda, podeGerenciar) {
           ${IC.editar}
         </button>
       ` : ''}
+      <button class="btn-icone" id="btn-whatsapp-escala"
+        type="button" aria-label="Compartilhar escala no WhatsApp" title="Compartilhar no WhatsApp">
+        ${IC.whatsapp}
+      </button>
       <button class="btn-icone" id="btn-imprimir-escala"
         type="button" aria-label="Imprimir escala">
         ${IC.imprimir}
@@ -251,20 +257,43 @@ function htmlAlertas(alertas) {
   `;
 }
 
-function htmlItemMusica(musica, idx, podeGerenciar, idEscala) {
-  const tom = musica.tom ? `<span class="musica-tom">${esc(musica.tom)}</span>` : '';
+/** Tom da música nesta escala: o escolhido pelo líder ou o tom cadastrado. */
+function _tomNaEscala(musica, tons = {}) {
+  return tons?.[musica.id] || musica.tom || '';
+}
+
+function htmlSeletorTomEscala(musica, tons) {
+  const atual = tons?.[musica.id] ?? '';
+  const opcoes = Cifras.TONS_DISPONIVEIS.map(t =>
+    `<option value="${t}"${t === atual ? ' selected' : ''}>${t}</option>`).join('');
+  return `
+    <label class="escala-tom-label">
+      <span class="sr-only">Tom de ${esc(musica.titulo)} nesta escala</span>
+      <select class="escala-tom-select" data-musica-id="${musica.id}" aria-label="Tom de ${esc(musica.titulo)} nesta escala">
+        <option value="">Tom ${esc(musica.tom || 'original')}</option>
+        ${opcoes}
+      </select>
+    </label>`;
+}
+
+function htmlItemMusica(musica, idx, podeGerenciar, idEscala, tons = {}) {
+  const tomEscala = _tomNaEscala(musica, tons);
+  const tom = podeGerenciar
+    ? htmlSeletorTomEscala(musica, tons)
+    : (tomEscala ? `<span class="musica-tom">${esc(tomEscala)}</span>` : '');
   return `
     <li class="escala-musica-item" data-musica-id="${musica.id}" data-idx="${idx}">
       <span class="escala-musica-num">${idx + 1}</span>
       <div class="escala-musica-info">
         <span class="escala-musica-titulo">${esc(musica.titulo)}</span>
-        <span class="escala-musica-autor">${esc(musica.autor || '')}${tom}</span>
+        <span class="escala-musica-autor">${esc(musica.autor || '')}${podeGerenciar ? '' : tom}</span>
       </div>
+      ${podeGerenciar ? tom : ''}
       <div class="escala-musica-acoes">
         <button class="btn-link escala-btn-cifra"
           type="button"
           data-navegar="cifra"
-          data-params='{"id":"${musica.id}","escalaId":"${idEscala}"}'
+          data-params='${esc(JSON.stringify({ id: String(musica.id), escalaId: String(idEscala), tom: tomEscala }))}'
           aria-label="Ver cifra de ${esc(musica.titulo)}">
           Cifra ${IC.seta}
         </button>
@@ -282,10 +311,10 @@ function htmlItemMusica(musica, idx, podeGerenciar, idEscala) {
   `;
 }
 
-function htmlSecaoMusicas(musicas, podeGerenciar, idEscala) {
+function htmlSecaoMusicas(musicas, podeGerenciar, idEscala, tons = {}) {
   const lista = musicas.length
     ? `<ol class="escala-musicas-lista" role="list" aria-label="Músicas da escala">
-        ${musicas.map((m, i) => htmlItemMusica(m, i, podeGerenciar, idEscala)).join('')}
+        ${musicas.map((m, i) => htmlItemMusica(m, i, podeGerenciar, idEscala, tons)).join('')}
        </ol>`
     : `<p class="escala-vazio">Nenhuma música adicionada ainda.</p>`;
 
@@ -530,13 +559,17 @@ function _vincularSelecaoMusica(escopo, escalaId, fechar) {
 
 function htmlItemMembroSelecionavel(u) {
   const instrs = (u.instrumentos ?? []).join(', ') || '—';
+  const aviso  = u.indisponivel
+    ? `<span class="badge badge-indisponivel">Não pode nesta data${u.motivoIndisponivel ? ': ' + esc(u.motivoIndisponivel) : ''}</span>`
+    : '';
 
   return `
     <li class="membro-card" data-cpf="${esc(u.cpf)}">
       <span class="membro-avatar membro-avatar-lg" aria-hidden="true">${esc(_iniciais(u.nome))}</span>
       <div class="membro-card-info">
         <span class="membro-card-nome">${esc(u.nome)}</span>
-        <span class="membro-card-instrs">${instrs}</span>
+        <span class="membro-card-instrs">${esc(instrs)}</span>
+        ${aviso}
       </div>
       <button class="btn-acao-pequeno btn-selecionar-membro" type="button"
         data-cpf="${esc(u.cpf)}" aria-label="Alocar ${esc(u.nome)} nesta escala">
@@ -595,6 +628,11 @@ function htmlModalAlocarPasso2(usuario) {
         type="button" aria-label="Fechar">${IC.fechar}</button>
     </div>
     <form id="form-alocar-instrumento" novalidate>
+      ${usuario.indisponivel ? `
+        <p class="campo-dica campo-aviso-indisponivel" role="note">
+          ${esc(usuario.nome)} marcou que não pode tocar nesta data${usuario.motivoIndisponivel ? ` (${esc(usuario.motivoIndisponivel)})` : ''}.
+          Combine com a pessoa antes de escalar.
+        </p>` : ''}
       <div class="campo-grupo">
         <label class="campo-label" for="fa-instrumento">Instrumento / função</label>
         <select id="fa-instrumento" name="instrumento" class="cifra-tom-select">
@@ -632,7 +670,13 @@ async function _abrirModalAlocar(tela, escalaId) {
   const cpfsAtuais  = new Set(alocacoesAtuais.map(a => a.cpf));
   // Quem tem conta de gestão e conta de músico no mesmo CPF só aparece pela
   // conta de músico (o servidor também redireciona, por segurança).
-  const disponiveis = todosUsuarios.filter(u => !cpfsAtuais.has(u.cpf) && u.escalavel !== false);
+  const escalaAtual = await DB.escalas.buscarPorId(escalaId);
+  const indisp      = escalaAtual ? await _indisponiveisNaData(escalaAtual.dataISO) : new Map();
+  const disponiveis = todosUsuarios
+    .filter(u => !cpfsAtuais.has(u.cpf) && u.escalavel !== false && u.ativo !== false)
+    .map(u => ({ ...u, indisponivel: indisp.has(u.cpf), motivoIndisponivel: indisp.get(u.cpf) ?? '' }))
+    // Quem pode tocar aparece primeiro; quem marcou que não pode vai para o fim.
+    .sort((a, b) => Number(a.indisponivel) - Number(b.indisponivel) || (a.nome ?? '').localeCompare(b.nome ?? ''));
 
   tela.insertAdjacentHTML('beforeend', htmlModalAlocarPasso1(disponiveis));
 
@@ -706,6 +750,47 @@ function _vincularSelecaoMembro(escopo, listaUsuarios, modal, tela, escalaId, fe
   });
 }
 
+/** Monta o texto da escala e abre o WhatsApp para a pessoa escolher o grupo. */
+async function _compartilharWhatsApp(escala) {
+  const atual    = (await DB.escalas.buscarPorId(escala.id)) ?? escala;
+  const label    = LABEL_TIPO[atual.tipoCulto] ?? 'Escala';
+  const musicas  = (await Promise.all((atual.musicaIds ?? []).map(id => DB.musicas.buscarPorId(id)))).filter(Boolean);
+  const alocs    = await DB.alocacoes.buscarPorEscala(atual.id);
+  const usuarios = await DB.usuarios.listarTodos();
+  const nomeDe   = (cpf) => usuarios.find(u => u.cpf === cpf)?.nome ?? 'Membro da equipe';
+
+  const linhas = [
+    `*${atual.titulo || label}*`,
+    `${Agenda.formatarDataExibicao(atual.dataISO)}${atual.horaInicio ? ' · ' + atual.horaInicio : ''}`,
+  ];
+  if (musicas.length) {
+    linhas.push('', '*Músicas*');
+    musicas.forEach((m, i) => {
+      const tom = _tomNaEscala(m, atual.tons);
+      linhas.push(`${i + 1}. ${m.titulo}${tom ? ` (${tom})` : ''}`);
+    });
+  }
+  if (alocs.length) {
+    linhas.push('', '*Equipe*');
+    alocs.forEach(a => linhas.push(`• ${nomeDe(a.cpf)}${a.instrumento ? ' — ' + a.instrumento : ''}`));
+  }
+  if (atual.tipoCulto === 'sabado-manha') linhas.push('', 'Quem está no sábado participa do ensaio de sexta.');
+  if (atual.observacoes) linhas.push('', atual.observacoes);
+  linhas.push('', 'Cifras no app 7° Tom.');
+
+  const texto = linhas.join('\n');
+  if (navigator.share && /Android|iPhone|iPad/i.test(navigator.userAgent)) {
+    try { await navigator.share({ text: texto }); return; } catch { /* cancelado: cai no link */ }
+  }
+  window.open(`https://wa.me/?text=${encodeURIComponent(texto)}`, '_blank', 'noopener');
+}
+
+/** cpf → motivo, de quem marcou que não pode tocar na data. */
+async function _indisponiveisNaData(dataISO) {
+  const lista = await DB.indisponiveis.listar().catch(() => []);
+  return new Map(lista.filter(i => i.dataISO === dataISO).map(i => [i.cpf, i.motivo || '']));
+}
+
 async function renderizar(params = {}) {
   const tela = document.getElementById(ID_TELA);
   if (!tela) return;
@@ -736,7 +821,7 @@ async function renderizar(params = {}) {
 
     const [musicas, usuarios] = await Promise.all([
       Promise.all((escala.musicaIds ?? []).map(id => DB.musicas.buscarPorId(id))),
-      Auth.podeGerenciar() ? DB.usuarios.listarTodos() : Promise.resolve([]),
+      DB.usuarios.listarTodos(),
     ]);
 
     const musicasValidas = musicas.filter(Boolean);
@@ -760,7 +845,7 @@ async function renderizar(params = {}) {
       <div class="inner-page escala-inner">
         ${htmlCabecalho(escala, null, podeGer)}
         ${htmlAlertas(alertas)}
-        ${htmlSecaoMusicas(musicasValidas, podeGer, escalaId)}
+        ${htmlSecaoMusicas(musicasValidas, podeGer, escalaId, escala.tons)}
         ${htmlSecaoEquipe(alocacoesRaw, usuarios, podeGer, escalaId)}
         ${htmlObservacoes(escala.observacoes, podeGer, escalaId)}
       </div>
@@ -789,6 +874,25 @@ function _vincularEventos(tela, escala) {
 
   tela.querySelector('#btn-imprimir-escala')
     ?.addEventListener('click', () => window.print());
+
+  tela.querySelector('#btn-whatsapp-escala')
+    ?.addEventListener('click', () => _compartilharWhatsApp(escala));
+
+  tela.querySelectorAll('.escala-tom-select').forEach(sel => {
+    sel.addEventListener('change', async () => {
+      sel.disabled = true;
+      const atual = await DB.escalas.buscarPorId(escala.id);
+      const r = await DB.definirTomNaEscala(atual, Number(sel.dataset.musicaId), sel.value);
+      sel.disabled = false;
+      if (!r.ok) {
+        window.__7tomToast?.exibir(r.erro, 'aviso');
+        sel.value = atual?.tons?.[sel.dataset.musicaId] ?? '';
+        return;
+      }
+      window.__7tomToast?.exibir(sel.value ? `Tom desta escala: ${sel.value}.` : 'Voltou ao tom da música.', 'sucesso');
+      renderizar({ id: String(escala.id) });
+    });
+  });
 
   tela.querySelector('#btn-editar-escala')
     ?.addEventListener('click', () => _abrirModalEditarEscala(tela, escala));

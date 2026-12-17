@@ -201,6 +201,70 @@ function htmlProximoEvento(proximo) {
 }
 
 /**
+ * "Minhas escalas": as próximas escalas em que a pessoa está, com
+ * função e repertório (no tom da escala). É a primeira pergunta de
+ * todo voluntário: quando eu toco e o quê.
+ * @param {Array<{escala:Object, instrumento:string, herdada:boolean, musicas:Object[]}>} itens
+ */
+function htmlMinhasEscalas(itens) {
+  if (!itens.length) {
+    return `
+      <section class="dash-secao" aria-labelledby="titulo-minhas">
+        <h2 id="titulo-minhas" class="dash-secao-titulo">Minhas escalas</h2>
+        <div class="dash-card vazio">
+          <p class="dash-card-vazio-texto">Você não está em nenhuma escala nos próximos dias.</p>
+        </div>
+      </section>`;
+  }
+  const cards = itens.map(({ escala, instrumento, herdada, musicas }) => {
+    const repertorio = musicas.length
+      ? `<ul class="minha-escala-musicas">${musicas.map(m => `
+          <li><span>${esc(m.titulo)}</span>${m.tomEscala ? ` <span class="badge">${esc(m.tomEscala)}</span>` : ''}</li>`).join('')}
+        </ul>`
+      : '<p class="minha-escala-vazio">Repertório ainda não definido.</p>';
+    return `
+      <li class="dash-card minha-escala">
+        <div class="dash-card-cabecalho">
+          <span class="dash-card-rotulo">${esc(Agenda.formatarDataExibicao(escala.dataISO))}${escala.horaInicio ? ' · ' + esc(escala.horaInicio) : ''}</span>
+          <span class="badge">${esc(instrumento || 'Equipe')}</span>
+        </div>
+        <p class="dash-proximo-titulo">${esc(escala.titulo || 'Culto')}</p>
+        ${herdada ? '<p class="minha-escala-vazio">Ensaio do culto de sábado em que você está escalado.</p>' : repertorio}
+        <button class="btn-link dash-proximo-acao" data-navegar="escala"
+          data-params='${esc(JSON.stringify({ id: String(escala.id) }))}' type="button">
+          Ver escala ${ICONES.seta}
+        </button>
+      </li>`;
+  }).join('');
+  return `
+    <section class="dash-secao" aria-labelledby="titulo-minhas">
+      <h2 id="titulo-minhas" class="dash-secao-titulo">Minhas escalas</h2>
+      <ul class="minhas-escalas-lista">${cards}</ul>
+    </section>`;
+}
+
+/** Próximas escalas da pessoa (inclui o ensaio de sexta herdado do sábado). */
+async function _carregarMinhasEscalas(cpf) {
+  if (!cpf) return [];
+  const hoje = Agenda.paraISO(new Date());
+  const alocs = await DB.alocacoes.buscarPorUsuario(cpf).catch(() => []);
+  const itens = [];
+  for (const a of alocs) {
+    const escala = await DB.escalas.buscarPorId(a.escalaId);
+    if (!escala || escala.dataISO < hoje) continue;
+    const musicas = [];
+    for (const id of escala.musicaIds ?? []) {
+      const m = await DB.musicas.buscarPorId(id);
+      if (m) musicas.push({ ...m, tomEscala: escala.tons?.[id] || m.tom || '' });
+    }
+    itens.push({ escala, instrumento: a.instrumento, herdada: !!a.herdada, musicas });
+  }
+  return itens
+    .sort((x, y) => (x.escala.dataISO + (x.escala.horaInicio ?? '')).localeCompare(y.escala.dataISO + (y.escala.horaInicio ?? '')))
+    .slice(0, 4);
+}
+
+/**
  * Linha de item da agenda semanal.
  * @param {import('./agenda.js').ItemAgenda} item
  * @param {boolean} ehHoje
@@ -359,7 +423,7 @@ async function renderizar() {
 
   try {
     // Carrega agenda da semana e próximo evento em paralelo
-    const [itensSemana, proximoItem] = await Promise.all([
+    const [itensSemana, proximoItem, minhas] = await Promise.all([
       (async () => {
         const itens = Agenda.agendaDaSemana();
         return Agenda.enriquecerComBanco(itens);
@@ -370,6 +434,7 @@ async function renderizar() {
         const enriched = await Agenda.enriquecerComBanco([proximo]);
         return enriched[0];
       })(),
+      _carregarMinhasEscalas(usuario.cpf),
     ]);
 
     // Verifica repetições de músicas para alerta
@@ -382,6 +447,7 @@ async function renderizar() {
     const html = `
       <div class="dash-inner">
         ${htmlSaudacao(usuario)}
+        ${htmlMinhasEscalas(minhas)}
         ${htmlProximoEvento(proximoItem)}
         ${htmlAtalhos(Auth.podeGerenciar())}
         ${htmlAgendaSemana(itensSemana)}

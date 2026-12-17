@@ -116,7 +116,7 @@ const _linhaMusica = (m) => ({
 });
 const _linhaEscala = (e) => ({
   id: e.id, tipo: e.tipo, tipo_culto: e.tipoCulto, titulo: e.titulo, data_iso: e.dataISO,
-  hora_inicio: e.horaInicio, musica_ids: e.musicaIds ?? [], observacoes: e.observacoes,
+  hora_inicio: e.horaInicio, musica_ids: e.musicaIds ?? [], observacoes: e.observacoes, tons: e.tons ?? {},
   path: _eu?.path, atualizado_em: e.atualizadoEm, criado_em: e.atualizadoEm,
   alocacoes: (e.alocacoes ?? []).map(a => ({ cpf: _chaveDe(a.uid), instrumento: a.instrumento ?? '', observacoes: '' })),
 });
@@ -291,6 +291,22 @@ const _traducoes = {
     return _resultadoGestao(r);
   },
 
+  /* Extras da música (coleção + mapa de acordes do áudio): agora com sessão. */
+  async salvar_extras_musica(a) {
+    const r = await _api('api_salvar_extras_musica', {
+      token_input: _token, musica_id_input: a.musica_id_input,
+      colecao_input: a.colecao_input ?? '', mapa_acordes_input: a.mapa_acordes_input ?? null,
+    });
+    return r.error ? r : _ok(null);
+  },
+  async listar_extras_musicas_por_path() {
+    const r = await _api('api_listar_extras_musicas', { token_input: _token });
+    return r.error ? r : _ok(r.data ?? []);
+  },
+  async buscar_mapa_acordes({ musica_id_input }) {
+    return _api('api_buscar_mapa_acordes', { token_input: _token, musica_id_input });
+  },
+
   async sugerir_musica() {
     return _erro('Sugestão de música não está disponível nesta versão.');
   },
@@ -350,6 +366,32 @@ export function excluirMembro(uid, senhaConfirmacao) {
   return _api('api_excluir_membro', {
     token_input: _token, senha_confirmacao_input: senhaConfirmacao, membro_uid_input: uid,
   });
+}
+
+/* ── Tom por escala e indisponibilidade ───────────────────────────── */
+/** Define o tom de uma música numa escala ('' volta ao tom da música). */
+export async function definirTomEscala(escalaId, musicaId, tom) {
+  const r = await _api('api_definir_tom_escala', {
+    token_input: _token, escala_id_input: escalaId, musica_id_input: musicaId, tom_input: tom ?? '',
+  });
+  if (!r.error) _invalidarLeitura();
+  return r;
+}
+
+/** Marca (ou desmarca) uma data em que a pessoa não pode tocar. */
+export async function definirIndisponibilidade(dataISO, indisponivel, motivo = '') {
+  const r = await _api('api_definir_indisponibilidade', {
+    token_input: _token, data_iso_input: dataISO, indisponivel_input: !!indisponivel, motivo_input: motivo ?? '',
+  });
+  if (!r.error) _invalidarLeitura();
+  return r;
+}
+
+/** Indisponibilidades da equipe de hoje em diante: [{ cpf (chave local), dataISO, motivo }]. */
+export async function listarIndisponiveis() {
+  const r = await _sincronizar();
+  if (r.error) return r;
+  return _ok((r.data?.indisponiveis ?? []).map(i => ({ cpf: _chaveDe(i.uid), dataISO: i.dataISO, motivo: i.motivo ?? '' })));
 }
 
 /* ── Chamados de suporte (líderes abrem, administrador responde) ───── */

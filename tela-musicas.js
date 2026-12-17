@@ -7,7 +7,7 @@
  *    • Lista músicas do catálogo COMPARTILHADO (Supabase, escopo por
  *      path) com cache offline local em IndexedDB
  *    • Busca por título em tempo real
- *    • Busca externa via iTunes Search API + lyrics.ovh
+ *    • Busca externa via iTunes Search API + LRCLIB (letras)
  *    • Formulário de cadastro/edição com preenchimento automático
  *    • Navegação para a tela de cifra de cada música
  *
@@ -102,10 +102,10 @@ const _estado = { colecao: '' };
 
 /* ═══════════════════════════════════════════════════════════════════
    ■ BUSCA EXTERNA VIA API PÚBLICA
-   iTunes Search → metadados + capa | lyrics.ovh → letra
+   iTunes Search → metadados + capa | LRCLIB → letra
 ═══════════════════════════════════════════════════════════════════ */
 const API_ITUNES  = 'https://itunes.apple.com/search';
-const API_LETRAS  = 'https://api.lyrics.ovh/v1';
+const API_LETRAS  = 'https://lrclib.net/api/search';
 const DEBOUNCE_MS = 420;
 
 let _timerBusca    = null;
@@ -178,8 +178,7 @@ async function buscarNaAPI(termo) {
 
 /**
  * Remove qualificadores entre parênteses/colchetes do título antes
- * de consultar o lyrics.ovh — que exige correspondência exata de
- * título. Tags como "(Ao Vivo)", "[Salmo 23]", "(feat. Fulano)"
+ * de consultar o serviço de letras, que compara pelo título. Tags como "(Ao Vivo)", "[Salmo 23]", "(feat. Fulano)"
  * quase sempre impedem o match e geram 404 sem necessidade.
  * @param {string} titulo
  * @returns {string}
@@ -191,29 +190,64 @@ function _limparTituloParaLetra(titulo) {
     .trim();
 }
 
+/** Normaliza para comparar títulos/artistas: minúsculas, sem acentos nem pontuação. */
+function _normalizarTexto(t = '') {
+  return t.normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+/** Consulta o LRCLIB (gratuito, sem chave, cobre muito louvor em português). */
+async function _consultarLrclib(params) {
+  const qs = new URLSearchParams(params).toString();
+  const res = await fetch(`${API_LETRAS}?${qs}`);
+  if (!res.ok) return [];
+  const lista = await res.json();
+  return Array.isArray(lista) ? lista : [];
+}
+
 /**
- * Busca a letra no lyrics.ovh. Retorna null (não string vazia)
- * quando não encontra, para que quem chama possa distinguir
- * "não encontrado" de "encontrado mas vazio" e dar um feedback
- * claro ao usuário em vez de deixar o campo silenciosamente em
- * branco.
+ * Escolhe o melhor resultado: título igual (sem acentos) pesa mais,
+ * artista igual pesa depois. Ignora resultados só instrumentais.
+ */
+function _melhorLetra(lista, artista, titulo) {
+  const t = _normalizarTexto(titulo);
+  const a = _normalizarTexto(artista);
+  let melhor = null, melhorNota = -1;
+  for (const r of lista) {
+    if (r.instrumental || !r.plainLyrics?.trim()) continue;
+    const rt = _normalizarTexto(r.trackName ?? r.name ?? '');
+    const ra = _normalizarTexto(r.artistName ?? '');
+    let nota = 0;
+    if (rt === t) nota += 4; else if (rt.includes(t) || t.includes(rt)) nota += 2;
+    if (a && ra) { if (ra === a) nota += 3; else if (ra.includes(a) || a.includes(ra)) nota += 2; }
+    if (nota > melhorNota) { melhor = r; melhorNota = nota; }
+  }
+  // Exige pelo menos o título parecido para não trazer a letra de outra música.
+  return melhorNota >= 2 ? melhor.plainLyrics.trim() : null;
+}
+
+/**
+ * Busca a letra no LRCLIB. Primeiro por título + artista; se não achar,
+ * só pelo título (louvores costumam ter várias gravações). Retorna null
+ * quando não encontra, para quem chama dar um aviso claro.
  * @param {string} artista
  * @param {string} titulo
  * @returns {Promise<string|null>}
  */
 async function buscarLetra(artista, titulo) {
-  if (!artista || !titulo) return null;
-
+  if (!titulo) return null;
   const tituloLimpo = _limparTituloParaLetra(titulo) || titulo;
-  const url = `${API_LETRAS}/${encodeURIComponent(artista)}/${encodeURIComponent(tituloLimpo)}`;
 
   try {
-    const res = await fetch(url);
-    if (!res.ok) return null; // 404 = letra não encontrada, comportamento esperado da API
-    const json = await res.json();
-    return json.lyrics?.trim() || null;
+    if (artista) {
+      const exata = await _consultarLrclib({ track_name: tituloLimpo, artist_name: artista });
+      const letra = _melhorLetra(exata, artista, tituloLimpo);
+      if (letra) return letra;
+    }
+    const ampla = await _consultarLrclib({ q: tituloLimpo });
+    return _melhorLetra(ampla, artista, tituloLimpo);
   } catch (e) {
-    console.warn('[tela-musicas] lyrics.ovh indisponível:', e.message);
+    console.warn('[tela-musicas] Busca de letra indisponível:', e.message);
     return null;
   }
 }
@@ -585,8 +619,8 @@ function htmlFormMusica(musica = null) {
                 autocomplete="off" />
             </div>
             <span class="campo-dica">
-              A letra automática funciona melhor para músicas internacionais.
-              Para louvor/gospel nacional, é comum precisar colar a letra manualmente no campo abaixo.
+              Ao escolher um resultado, a letra é buscada automaticamente (inclui louvor em português).
+              Se a música não aparecer aqui, digite o título abaixo e use "Buscar letra".
             </span>
             <span id="fm-busca-status" class="campo-dica"></span>
           </div>
@@ -654,14 +688,19 @@ function htmlFormMusica(musica = null) {
           <div class="campo-grupo">
             <div class="escala-secao-header" style="margin-bottom:0">
               <label class="campo-label" for="fm-cifra" style="margin-bottom:0">Cifra / Letra</label>
-              <button type="button" class="btn-acao-pequeno" id="btn-cifraclub">
-                ${IC.busca} Abrir no Cifra Club
-              </button>
+              <span style="display:flex;gap:6px;flex-wrap:wrap">
+                <button type="button" class="btn-acao-pequeno" id="btn-buscar-letra">
+                  ${IC.busca} Buscar letra
+                </button>
+                <button type="button" class="btn-acao-pequeno" id="btn-cifraclub">
+                  ${IC.busca} Abrir no Cifra Club
+                </button>
+              </span>
             </div>
             <textarea id="fm-cifra" name="cifra" class="campo-input campo-textarea"
-              rows="10" placeholder="Cole ou digite a cifra aqui…">${v.cifra ?? ''}</textarea>
-            <span class="campo-dica">
-              Abre uma busca no Cifra Club em nova aba — copie a cifra de lá e cole aqui manualmente.
+              rows="10" placeholder="Cole ou digite a cifra aqui…">${esc(v.cifra ?? '')}</textarea>
+            <span class="campo-dica" id="fm-letra-status" role="status" aria-live="polite">
+              "Buscar letra" usa o título e o autor acima. "Abrir no Cifra Club" abre a busca em nova aba para copiar a cifra.
             </span>
           </div>
 
@@ -1029,6 +1068,31 @@ function _abrirModal(tela, musica) {
   inicializarBuscaAPI();
   inicializarAnaliseArquivo();
   _inicializarSelectColecao();
+
+  // Busca a letra pelo título/autor digitados (sem precisar da busca do iTunes).
+  document.getElementById('btn-buscar-letra')?.addEventListener('click', async (ev) => {
+    const btn    = ev.currentTarget;
+    const titulo = document.getElementById('fm-titulo')?.value.trim() ?? '';
+    const autor  = document.getElementById('fm-autor')?.value.trim() ?? '';
+    const campo  = document.getElementById('fm-cifra');
+    const status = document.getElementById('fm-letra-status');
+    if (!titulo) { document.getElementById('fm-titulo')?.focus(); return; }
+    if (!navigator.onLine) { if (status) status.textContent = 'Sem internet: a busca de letra precisa de conexão.'; return; }
+    btn.disabled = true;
+    if (status) status.textContent = 'Buscando letra…';
+    const letra = await buscarLetra(autor, titulo);
+    btn.disabled = false;
+    if (!letra) {
+      if (status) status.textContent = 'Letra não encontrada. Confira o título ou cole a cifra manualmente.';
+      return;
+    }
+    if (campo) {
+      const atual = campo.value.trim();
+      // Mantém o que já foi digitado (ex.: grade de acordes da análise) e acrescenta a letra.
+      campo.value = atual ? `${atual}\n\n(Letra)\n${letra}` : letra;
+    }
+    if (status) status.textContent = 'Letra encontrada. Agora é só colocar os acordes em cima das linhas.';
+  });
 
   // Abre uma busca no Cifra Club em nova aba, usando título+autor já
   // preenchidos. Não baixa nem reproduz nenhum conteúdo automatica-

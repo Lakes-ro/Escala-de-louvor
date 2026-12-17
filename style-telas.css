@@ -1124,3 +1124,113 @@ body:has(.nav-inferior:not([hidden])) .tela.tela-ativa {
   flex-wrap: wrap;
   gap: var(--esp-2);
 }
+
+/* ── Minhas escalas (painel) ─────────────────────────────────────── */
+.minhas-escalas-lista {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-3);
+}
+
+.minha-escala-musicas {
+  list-style: none;
+  margin: var(--esp-2) 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-1);
+  font-size: var(--texto-sm);
+}
+
+.minha-escala-musicas li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--esp-2);
+}
+
+.minha-escala-vazio {
+  margin: var(--esp-2) 0 0;
+  font-size: var(--texto-sm);
+  color: var(--cor-texto-terciario);
+}
+
+/* ── Tom por escala e indisponibilidade ──────────────────────────── */
+.escala-tom-select {
+  font: inherit;
+  font-size: var(--texto-sm);
+  padding: 2px var(--esp-2);
+  border: 1px solid var(--cor-borda-sutil);
+  border-radius: var(--raio-md, 8px);
+  background: var(--cor-superfice);
+  color: var(--cor-texto-principal);
+  max-width: 7.5rem;
+}
+
+.badge-indisponivel {
+  display: inline-block;
+  margin-top: var(--esp-1);
+  background: var(--cor-aviso-fundo, #fdecc8);
+  color: var(--cor-aviso-texto, #7a4b00);
+}
+
+.campo-aviso-indisponivel {
+  padding: var(--esp-3);
+  border-radius: var(--raio-md, 8px);
+  background: var(--cor-aviso-fundo, #fdecc8);
+  color: var(--cor-aviso-texto, #7a4b00);
+}
+
+@media print {
+  #btn-whatsapp-escala,
+  .escala-tom-select { display: none !important; }
+}
+
+.indisp-lista {
+  list-style: none;
+  margin: var(--esp-2) 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-2);
+}
+
+.indisp-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--esp-2);
+  font-size: var(--texto-sm);
+}
+
+.indisp-form {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: var(--esp-2);
+  margin-top: var(--esp-3);
+}
+
+@media (min-width: 560px) {
+  .indisp-form { grid-template-columns: 10rem 1fr auto; }
+}
+
+/* Ícones de linha dentro de botões (voltar, editar, WhatsApp, imprimir…)
+   que não trazem a classe .icone: sem isto ficavam invisíveis. */
+.btn-icone svg:not(.icone) {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Cabeçalho da escala: no celular o título quebra linha em vez de ser cortado. */
+.escala-cabecalho { gap: var(--esp-1); }
+.escala-cabecalho .escala-cab-info { min-width: 0; flex: 1; }
+.escala-cabecalho .escala-cab-titulo { white-space: normal; }

@@ -85,7 +85,7 @@
 
 'use strict';
 
-import { supabase } from './db-supabase.js';
+import { supabase, listarIndisponiveis, definirIndisponibilidade, definirTomEscala } from './db-supabase.js';
 
 /* ═══════════════════════════════════════════════════════════════════
    ■ CONFIGURAÇÃO DO BANCO
@@ -994,6 +994,7 @@ const escalas = {
             dataISO:      remota.data_iso,
             horaInicio:   remota.hora_inicio ?? '',
             musicaIds:    (remota.musica_ids ?? []).map(Number),
+            tons:         remota.tons ?? {},
             observacoes:  remota.observacoes ?? '',
             path:         remota.path,
             pendenteSync: false,
@@ -1616,9 +1617,54 @@ function sincronizarTudo(path) {
     await passo('músicas',            () => musicas.sincronizarDeRemoto(path));
     await passo('escalas',            () => escalas.sincronizarDeRemoto(path));
     await passo('eventos',            () => eventos.sincronizarDeRemoto(path));
+    await passo('indisponíveis',      () => indisponiveis.sincronizarDeRemoto());
     return true;
   })().finally(() => { _sincronizando = null; });
   return _sincronizando;
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   ■ INDISPONIBILIDADE (datas em que o músico não pode tocar)
+   Guardada em config('indisponiveis') para consulta offline.
+═══════════════════════════════════════════════════════════════════ */
+const indisponiveis = {
+  async listar() {
+    return (await config.get('indisponiveis')) ?? [];
+  },
+  async sincronizarDeRemoto() {
+    const { data, error } = await listarIndisponiveis();
+    if (error) return null;
+    await config.set('indisponiveis', data);
+    return data;
+  },
+  /** Precisa de internet. @returns {{ok:boolean, erro?:string}} */
+  async definir(cpf, dataISO, indisponivel, motivo = '') {
+    let r;
+    try { r = await definirIndisponibilidade(dataISO, indisponivel, motivo); }
+    catch { return { ok: false, erro: 'Sem conexão. Tente de novo com internet.' }; }
+    if (r.error) {
+      const msg = r.error.message ?? '';
+      return { ok: false, erro: /^[A-ZÀ-Ú].*\.$/.test(msg) ? msg : 'Sem conexão. Tente de novo com internet.' };
+    }
+    const lista = (await this.listar()).filter(i => !(i.cpf === cpf && i.dataISO === dataISO));
+    if (indisponivel) lista.push({ cpf, dataISO, motivo });
+    lista.sort((a, b) => a.dataISO.localeCompare(b.dataISO));
+    await config.set('indisponiveis', lista);
+    return { ok: true };
+  },
+};
+
+/** Tom de uma música numa escala (precisa de internet; espelha local). */
+async function definirTomNaEscala(escala, musicaId, tom) {
+  if (!escala?.remotoId) return { ok: false, erro: 'Salve a escala com internet antes de mudar o tom.' };
+  let r;
+  try { r = await definirTomEscala(escala.remotoId, musicaId, tom); }
+  catch { return { ok: false, erro: 'Sem conexão. Tente de novo com internet.' }; }
+  if (r.error) return { ok: false, erro: 'Não foi possível salvar o tom. Verifique a internet.' };
+  const tons = { ...(escala.tons ?? {}) };
+  if (tom) tons[musicaId] = tom; else delete tons[musicaId];
+  await escalas.salvar({ ...escala, tons });
+  return { ok: true, tons };
 }
 
 /** Apaga todos os dados do aparelho (ao sair da conta). */
@@ -1642,6 +1688,8 @@ export const DB = {
   limparDadosAntigos,
   sincronizarTudo,
   apagarDadosLocais,
+  indisponiveis,
+  definirTomNaEscala,
   usuarios,
   musicas,
   escalas,

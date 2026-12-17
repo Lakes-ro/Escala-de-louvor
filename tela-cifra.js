@@ -230,7 +230,7 @@ function _abrirEditorTexto(tela, musica, textoAtual) {
         <div class="campo-grupo">
           <textarea id="ec-texto" class="campo-input campo-textarea" rows="16"
             aria-label="Texto da cifra"></textarea>
-          <span class="campo-dica">Use [Acorde] no ponto exato da sílaba e (Refrão) para títulos de seção.</span>
+          <span class="campo-dica">Cole a cifra como nos sites (acordes na linha de cima da letra) ou use [Acorde] no ponto da sílaba. Títulos de seção: [Refrão], (Ponte).</span>
         </div>
         <div class="modal-rodape">
           <button type="button" class="btn-secundario" id="btn-cancelar-editar-cifra">Cancelar</button>
@@ -394,6 +394,9 @@ async function renderizar(params = {}) {
     const tomInicial  = musica.tom || mapa?.analise?.tom_detectado || Cifras.detectarTom(cifraTexto) || 'C';
     const nomeTom     = Cifras.NOME_TOM[tomInicial] ?? tomInicial;
     const urlPdf      = urlSegura(musica.urlPartitura);
+    // Vindo de uma escala, a cifra abre no tom escolhido para aquele culto.
+    const tomEscala   = Cifras.TONS_DISPONIVEIS.includes(params.tom) ? params.tom : '';
+    const tomExibir   = tomEscala || tomInicial;
 
     tela.innerHTML = `
       <div class="cifra-tela-inner">
@@ -423,7 +426,7 @@ async function renderizar(params = {}) {
         ${htmlBannerAnalise(mapa)}
 
         <!-- Barra de controles -->
-        ${htmlControles(musica, tomInicial)}
+        ${htmlControles(musica, tomExibir)}
 
         <!-- Visor da cifra -->
         <div class="cifra-visor" id="cifra-visor" aria-label="Cifra de ${esc(musica.titulo)}">
@@ -451,8 +454,9 @@ async function renderizar(params = {}) {
 
     // Monta o componente de cifra interativo
     const visor      = tela.querySelector('#cifra-visor');
-    const componente = Cifras.criarComponenteCifra(visor, musicaExib);
+    const componente = Cifras.criarComponenteCifra(visor, { ...musicaExib, tom: tomInicial });
     if (!componente) throw new Error('Erro ao criar componente de cifra.');
+    if (tomEscala && tomEscala !== tomInicial) componente.definirTom(tomEscala);
 
     _vincularControles(tela, componente, musica, mapa, cifraTexto);
 

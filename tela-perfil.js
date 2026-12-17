@@ -380,6 +380,63 @@ function htmlHistoricoParticipacoes(alocacoes, escalas) {
   `;
 }
 
+/* ═══════════════════════════════════════════════════════════════════
+   ■ DATAS EM QUE NÃO POSSO TOCAR
+   O líder vê o aviso ao montar a escala; ninguém precisa recusar depois.
+═══════════════════════════════════════════════════════════════════ */
+function htmlIndisponibilidade(minhas) {
+  const hoje = Agenda.paraISO(new Date());
+  const itens = minhas.length
+    ? `<ul class="indisp-lista">${minhas.map(i => `
+        <li class="indisp-item">
+          <span><strong>${esc(Agenda.formatarDataExibicao(i.dataISO))}</strong>${i.motivo ? ` · ${esc(i.motivo)}` : ''}</span>
+          <button class="btn-link btn-remover-indisp" type="button" data-data="${esc(i.dataISO)}"
+            aria-label="Remover ${esc(Agenda.formatarDataExibicao(i.dataISO))}">Remover</button>
+        </li>`).join('')}</ul>`
+    : '<p class="campo-dica">Nenhuma data marcada.</p>';
+  return `
+    <section class="escala-secao" aria-labelledby="titulo-indisp">
+      <h2 id="titulo-indisp" class="escala-secao-titulo">Datas em que não posso tocar</h2>
+      <p class="campo-dica">Marque com antecedência. A liderança vê o aviso ao montar a escala.</p>
+      ${itens}
+      <form id="form-indisp" class="indisp-form" novalidate>
+        <input id="indisp-data" class="campo-input" type="date" min="${hoje}" required aria-label="Data" />
+        <input id="indisp-motivo" class="campo-input" type="text" maxlength="120"
+          placeholder="Motivo (opcional)" aria-label="Motivo (opcional)" />
+        <button type="submit" class="btn-acao-pequeno">Marcar data</button>
+      </form>
+      <p id="indisp-erro" class="campo-erro" hidden role="alert"></p>
+    </section>`;
+}
+
+function _vincularIndisponibilidade(tela, cpf) {
+  const erro = tela.querySelector('#indisp-erro');
+  const mostrarErro = (msg) => { if (erro) { erro.textContent = msg; erro.hidden = false; } };
+
+  tela.querySelector('#form-indisp')?.addEventListener('submit', async ev => {
+    ev.preventDefault();
+    const data   = tela.querySelector('#indisp-data')?.value;
+    const motivo = tela.querySelector('#indisp-motivo')?.value?.trim() ?? '';
+    if (!data) { mostrarErro('Escolha a data.'); return; }
+    const btn = ev.target.querySelector('[type="submit"]');
+    if (btn) btn.disabled = true;
+    const r = await DB.indisponiveis.definir(cpf, data, true, motivo);
+    if (btn) btn.disabled = false;
+    if (!r.ok) { mostrarErro(r.erro); return; }
+    window.__7tomToast?.exibir('Data marcada. Obrigado por avisar!', 'sucesso');
+    renderizar();
+  });
+
+  tela.querySelectorAll('.btn-remover-indisp').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      btn.disabled = true;
+      const r = await DB.indisponiveis.definir(cpf, btn.dataset.data, false);
+      if (!r.ok) { btn.disabled = false; mostrarErro(r.erro); return; }
+      renderizar();
+    });
+  });
+}
+
 function htmlFormEdicao(usuario) {
   const instrCheck = i =>
     (usuario.instrumentos ?? []).includes(i) ? 'checked' : '';
@@ -490,15 +547,21 @@ const usuarioFinal = {
         )).filter(Boolean)
       : [];
 
+    const hojeISO = Agenda.paraISO(new Date());
+    const minhasIndisp = (await DB.indisponiveis.listar().catch(() => []))
+      .filter(i => i.cpf === sessao.cpf && i.dataISO >= hojeISO);
+
     tela.innerHTML = `
       <div class="inner-page perfil-inner">
         ${htmlCabecalhoPerfil(usuarioFinal)}
         ${htmlAcoesRapidas()}
+        ${htmlIndisponibilidade(minhasIndisp)}
         ${htmlHistoricoParticipacoes(alocacoes, escalas)}
       </div>
     `;
 
     _vincularEventos(tela, usuarioFinal);
+    _vincularIndisponibilidade(tela, sessao.cpf);
 
   } catch (erro) {
     console.error('[TelaPerfil 7° Tom]', erro);
