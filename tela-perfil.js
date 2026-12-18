@@ -9,8 +9,7 @@
  *    • Histórico: escalas em que o usuário participou
  *    • Edição de nome e instrumentos (o papel só o gestor altera)
  *    • Botão "Sair" com confirmação (encerra sessão e volta ao login)
- *    • Acesso secreto ao admin (apenas funcao_id === 'root')
- *      → 5 toques no avatar em até 3 segundos → modal de senha → admin.html
+ *    • Trocar senha (pede a senha atual)
  * ═══════════════════════════════════════════════════════════════════
  */
 
@@ -20,12 +19,12 @@ import { Auth }     from './auth.js';
 import { Router }   from './router.js';
 import { DB }       from './db.js';
 import { Agenda }   from './agenda.js';
-import { supabase } from './db-supabase.js';
 import { esc } from './seguranca.js';
 
 const ID_TELA = 'tela-perfil';
 
 const IC = Object.freeze({
+  cadeado:   `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>`,
   usuario:   `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>`,
   editar:    `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>`,
   sair:      `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>`,
@@ -81,181 +80,6 @@ function formatarCPF(cpf = '') {
 }
 
 /* ═══════════════════════════════════════════════════════════════════
-   ■ ACESSO SECRETO AO ADMIN
-   Apenas ativo para funcao_id === 'root'.
-   Gesto: 5 cliques no avatar em até 3 segundos.
-   Após o gesto: modal de senha → verifica via supabase.rpc → admin.html
-═══════════════════════════════════════════════════════════════════ */
-const CLIQUES_NECESSARIOS = 5;
-const JANELA_MS           = 3000;
-
-function _ativarGestoSecreto(avatarEl, cpf) {
-  let contagem = 0;
-  let timer    = null;
-
-  avatarEl.addEventListener('click', () => {
-    contagem++;
-    clearTimeout(timer);
-    timer = setTimeout(() => { contagem = 0; }, JANELA_MS);
-
-    if (contagem >= CLIQUES_NECESSARIOS) {
-      contagem = 0;
-      clearTimeout(timer);
-      _abrirModalAdmin(cpf);
-    }
-  });
-}
-
-function _htmlModalAdmin() {
-  return `
-    <div class="modal-overlay" id="modal-admin-acesso" role="dialog"
-      aria-modal="true" aria-labelledby="modal-admin-titulo">
-      <div class="modal-caixa" style="max-width:360px">
-        <div class="modal-cabecalho">
-          <h2 id="modal-admin-titulo" style="display:flex;align-items:center;gap:8px">
-            ${IC.escudo} Acesso Restrito
-          </h2>
-          <button class="btn-icone" id="btn-fechar-admin"
-            type="button" aria-label="Fechar">${IC.fechar}</button>
-        </div>
-
-        <form id="form-admin-acesso" novalidate>
-          <div class="campo-grupo">
-            <label class="campo-label" for="admin-senha">Senha de segurança</label>
-            <div class="campo-input-wrapper">
-              <input
-                id="admin-senha"
-                class="campo-input"
-                type="password"
-                autocomplete="current-password"
-                placeholder="Digite sua senha"
-                aria-required="true"
-              />
-              <button type="button" class="btn-olho" id="btn-olho-admin"
-                aria-label="Mostrar senha">
-                <span class="olho-aberto">${IC.olhoAberto}</span>
-                <span class="olho-fechado">${IC.olhoFechado}</span>
-              </button>
-            </div>
-          </div>
-
-          <p id="admin-erro" class="campo-erro" hidden role="alert"></p>
-
-          <div class="modal-rodape">
-            <button type="button" class="btn-secundario"
-              id="btn-cancelar-admin">Cancelar</button>
-            <button type="submit" class="btn-primario" id="btn-confirmar-admin">
-              <span class="btn-texto">Confirmar</span>
-              <span class="btn-spinner" hidden></span>
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
-  `;
-}
-
-function _abrirModalAdmin(cpf) {
-  document.getElementById('modal-admin-acesso')?.remove();
-
-  const tela = document.getElementById(ID_TELA);
-  tela.insertAdjacentHTML('beforeend', _htmlModalAdmin());
-
-  const modal   = document.getElementById('modal-admin-acesso');
-  const form    = document.getElementById('form-admin-acesso');
-  const erroEl  = document.getElementById('admin-erro');
-  const btnConf = document.getElementById('btn-confirmar-admin');
-
-  const fechar = () => modal.remove();
-
-  document.getElementById('btn-fechar-admin')
-    ?.addEventListener('click', fechar);
-  document.getElementById('btn-cancelar-admin')
-    ?.addEventListener('click', fechar);
-  modal.addEventListener('click', ev => {
-    if (ev.target === modal) fechar();
-  });
-
-  // Olhinho — modal admin
-  const btnOlhoAdmin  = document.getElementById('btn-olho-admin');
-  const inputPwdAdmin = document.getElementById('admin-senha');
-  btnOlhoAdmin?.addEventListener('click', () => {
-    const visivel = inputPwdAdmin.type === 'text';
-    inputPwdAdmin.type = visivel ? 'password' : 'text';
-    btnOlhoAdmin.classList.toggle('ativo', !visivel);
-    btnOlhoAdmin.setAttribute('aria-label', visivel ? 'Mostrar senha' : 'Ocultar senha');
-  });
-
-  form.addEventListener('submit', async ev => {
-    ev.preventDefault();
-
-    const senha = inputPwdAdmin?.value ?? '';
-
-    if (!senha.trim()) {
-      erroEl.textContent = 'Digite sua senha.';
-      erroEl.hidden = false;
-      return;
-    }
-
-    btnConf.disabled = true;
-    btnConf.querySelector('.btn-texto').textContent = 'Verificando…';
-    btnConf.querySelector('.btn-spinner').hidden = false;
-    erroEl.hidden = true;
-
-    try {
-      const { data, error } = await supabase.rpc('autenticar_usuario', {
-        cpf_input:   cpf,
-        senha_input: senha,
-      });
-
-      if (error) throw new Error(error.message);
-
-      if (!data || data.length === 0) {
-        erroEl.textContent = 'Senha incorreta. Acesso negado.';
-        erroEl.hidden = false;
-        btnConf.disabled = false;
-        btnConf.querySelector('.btn-texto').textContent = 'Confirmar';
-        btnConf.querySelector('.btn-spinner').hidden = true;
-        return;
-      }
-
-      if (data[0].funcao_id !== 'root') {
-        erroEl.textContent = 'Permissão insuficiente.';
-        erroEl.hidden = false;
-        btnConf.disabled = false;
-        btnConf.querySelector('.btn-texto').textContent = 'Confirmar';
-        btnConf.querySelector('.btn-spinner').hidden = true;
-        return;
-      }
-
-      // Grava flag de sessão admin com TTL de 10 minutos
-      const expira = Date.now() + 10 * 60 * 1000;
-      sessionStorage.setItem('7tom:admin-session', JSON.stringify({
-        cpf,
-        expira,
-        autorizado: true,
-      }));
-
-      btnConf.querySelector('.btn-texto').textContent = 'Acessando…';
-      setTimeout(() => {
-        fechar();
-        window.location.href = './admin.html';
-      }, 600);
-
-    } catch (e) {
-      console.error('[Admin] Erro na verificação:', e);
-      erroEl.textContent = 'Erro ao verificar. Tente novamente.';
-      erroEl.hidden = false;
-      btnConf.disabled = false;
-      btnConf.querySelector('.btn-texto').textContent = 'Confirmar';
-      btnConf.querySelector('.btn-spinner').hidden = true;
-    }
-  });
-
-  requestAnimationFrame(() => inputPwdAdmin?.focus());
-}
-
-/* ═══════════════════════════════════════════════════════════════════
    ■ CONSTRUTORES HTML
 ═══════════════════════════════════════════════════════════════════ */
 function htmlCabecalhoPerfil(usuario) {
@@ -299,6 +123,16 @@ function htmlAcoesRapidas() {
         <span class="perfil-acao-texto">
           <strong>Editar perfil</strong>
           <span>Alterar nome e instrumentos</span>
+        </span>
+        ${IC.seta}
+      </button>
+
+      <button class="perfil-acao-btn" id="btn-trocar-senha" type="button"
+        aria-label="Trocar minha senha">
+        <span class="perfil-acao-icone">${IC.cadeado}</span>
+        <span class="perfil-acao-texto">
+          <strong>Trocar senha</strong>
+          <span>Pede a senha atual</span>
         </span>
         ${IC.seta}
       </button>
@@ -595,12 +429,71 @@ function _vincularEventos(tela, usuario) {
     _abrirConfirmacaoSaida(tela);
   });
 
-  // Gesto secreto — ativa apenas para root
-  const ehRoot = usuario.funcao_id === 'root' || usuario.papel === 'root';
-  if (ehRoot) {
-    const avatar = tela.querySelector('#perfil-avatar-clicavel');
-    if (avatar) _ativarGestoSecreto(avatar, usuario.cpf);
-  }
+  // Trocar senha
+  tela.querySelector('#btn-trocar-senha')?.addEventListener('click', () => {
+    _abrirModalSenha(tela);
+  });
+}
+
+function _abrirModalSenha(tela) {
+  document.getElementById('modal-trocar-senha')?.remove();
+  tela.insertAdjacentHTML('beforeend', `
+    <div class="modal-overlay" id="modal-trocar-senha" role="dialog" aria-modal="true" aria-labelledby="modal-senha-titulo">
+      <div class="modal-caixa" style="max-width:380px">
+        <div class="modal-cabecalho">
+          <h2 id="modal-senha-titulo">Trocar senha</h2>
+          <button class="btn-icone" id="btn-fechar-senha" type="button" aria-label="Fechar">${IC.fechar ?? '×'}</button>
+        </div>
+        <form id="form-trocar-senha" novalidate>
+          <div class="campo-grupo">
+            <label class="campo-label" for="ts-atual">Senha atual</label>
+            <input id="ts-atual" class="campo-input" type="password" autocomplete="current-password" required />
+          </div>
+          <div class="campo-grupo">
+            <label class="campo-label" for="ts-nova">Nova senha</label>
+            <input id="ts-nova" class="campo-input" type="password" autocomplete="new-password" minlength="6" required />
+            <span class="campo-dica">Pelo menos 6 caracteres. Os outros aparelhos em que você entrou vão pedir a senha nova.</span>
+          </div>
+          <div class="campo-grupo">
+            <label class="campo-label" for="ts-confirma">Repita a nova senha</label>
+            <input id="ts-confirma" class="campo-input" type="password" autocomplete="new-password" required />
+          </div>
+          <p id="ts-erro" class="campo-erro" hidden role="alert"></p>
+          <div class="modal-rodape">
+            <button type="button" class="btn-secundario" id="btn-cancelar-senha">Cancelar</button>
+            <button type="submit" class="btn-primario" id="btn-salvar-senha">Trocar senha</button>
+          </div>
+        </form>
+      </div>
+    </div>`);
+  const modal = document.getElementById('modal-trocar-senha');
+  const form  = document.getElementById('form-trocar-senha');
+  const erro  = document.getElementById('ts-erro');
+  const fechar = () => modal.remove();
+  document.getElementById('btn-fechar-senha')?.addEventListener('click', fechar);
+  document.getElementById('btn-cancelar-senha')?.addEventListener('click', fechar);
+  modal.addEventListener('click', ev => { if (ev.target === modal) fechar(); });
+  document.getElementById('ts-atual')?.focus();
+
+  form.addEventListener('submit', async ev => {
+    ev.preventDefault();
+    const atual    = document.getElementById('ts-atual').value;
+    const nova     = document.getElementById('ts-nova').value;
+    const confirma = document.getElementById('ts-confirma').value;
+    const mostrar  = msg => { erro.textContent = msg; erro.hidden = false; };
+    if (!atual) return mostrar('Digite a senha atual.');
+    if (nova.length < 6) return mostrar('A nova senha precisa ter pelo menos 6 caracteres.');
+    if (nova !== confirma) return mostrar('As duas senhas novas não são iguais.');
+    if (!navigator.onLine) return mostrar('Sem internet. Trocar a senha precisa de conexão.');
+    erro.hidden = true;
+    const btn = document.getElementById('btn-salvar-senha');
+    btn.disabled = true; btn.textContent = 'Trocando…';
+    const r = await Auth.trocarSenha(atual, nova);
+    btn.disabled = false; btn.textContent = 'Trocar senha';
+    if (!r.ok) return mostrar(r.erro);
+    fechar();
+    window.__7tomToast?.exibir('Senha trocada.', 'sucesso');
+  });
 }
 
 function _abrirModalEdicao(tela, usuario) {

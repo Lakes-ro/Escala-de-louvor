@@ -411,6 +411,33 @@ function podeGerenciar() {
   return _sessaoAtual ? PAPEIS_GESTAO.has(_sessaoAtual.funcao_id ?? _sessaoAtual.papel) : false;
 }
 
+/**
+ * Troca a senha de quem já está usando o app (Perfil → Trocar senha).
+ * Usa a mesma função do primeiro acesso; o servidor confere a senha atual
+ * e encerra as sessões dos outros aparelhos.
+ * @returns {Promise<{ok: boolean, erro?: string}>}
+ */
+async function trocarSenha(senhaAtual, senhaNova) {
+  if (!_sessaoAtual?.cpf) return { ok: false, erro: 'Sessão inválida. Faça login novamente.' };
+  if (!senhaAtual) return { ok: false, erro: 'Digite a senha atual.' };
+  if (!senhaNova || senhaNova.length < 6) return { ok: false, erro: 'A nova senha precisa ter pelo menos 6 caracteres.' };
+  let data, error;
+  try {
+    ({ data, error } = await supabase.rpc('concluir_onboarding', {
+      cpf_input:         _sessaoAtual.cpf,
+      senha_atual_input: senhaAtual,
+      senha_nova_input:  senhaNova,
+      instrumento_input: '',
+    }));
+  } catch {
+    return { ok: false, erro: 'Sem conexão com o servidor. Verifique sua internet.' };
+  }
+  if (error) return { ok: false, erro: _mensagemServidor(error, 'Não foi possível trocar a senha. Tente novamente.') };
+  const resultado = data?.[0];
+  if (!resultado?.ok) return { ok: false, erro: resultado?.mensagem ?? 'Não foi possível trocar a senha.' };
+  return { ok: true };
+}
+
 /** Líder de banda: conduz a banda nos cultos em que está escalado (tom, músicas, observações). */
 function ehLiderBanda() {
   return (_sessaoAtual?.funcao_id ?? _sessaoAtual?.papel) === 'lider_banda';
@@ -420,7 +447,7 @@ function ehMesmoUsuario(cpf) { return _sessaoAtual?.cpf === cpf; }
 function ultimoCPF()         { return localStorage.getItem(CHAVE_ULTIMO_CPF); }
 
 export const Auth = {
-  init, entrar, sair, concluirOnboarding, criarUsuario, excluirUsuario,
+  init, entrar, sair, concluirOnboarding, trocarSenha, criarUsuario, excluirUsuario,
   definirStatusMembro, editarUsuario,
   podeGerenciar, ehLiderBanda, ehMesmoUsuario, ultimoCPF,
   get usuario() { return _sessaoAtual ? { ..._sessaoAtual } : null; },

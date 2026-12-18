@@ -96,6 +96,10 @@ function htmlCabecalho(escala, itemAgenda, podeGerenciar) {
           type="button" aria-label="Editar informações da escala">
           ${IC.editar}
         </button>
+        <button class="btn-icone btn-icone-perigoso" id="btn-excluir-escala"
+          type="button" aria-label="Excluir esta escala" title="Excluir escala">
+          ${IC.lixo}
+        </button>
       ` : ''}
       <button class="btn-icone" id="btn-whatsapp-escala"
         type="button" aria-label="Compartilhar escala no WhatsApp" title="Compartilhar no WhatsApp">
@@ -349,9 +353,10 @@ function htmlItemMembro(alocacao, usuario, podeGerenciar, idEscala) {
       <span class="membro-avatar" aria-hidden="true">${esc(_iniciais(nome))}</span>
       <div class="membro-info">
         <span class="membro-nome">${esc(nome)}</span>
-        <span class="membro-instrumento">${esc(instrumento)}</span>
+        <span class="membro-instrumento">${esc(instrumento)}${alocacao.herdada
+          ? ` · <span class="membro-via">via ${esc(Agenda.rotuloCulto('sabado-manha'))}</span>` : ''}</span>
       </div>
-      ${podeGerenciar ? `
+      ${podeGerenciar && !alocacao.herdada ? `
         <button class="btn-icone btn-icone-perigoso escala-btn-remover-membro"
           type="button"
           data-escala-id="${idEscala}"
@@ -923,6 +928,9 @@ function _vincularEventos(tela, escala) {
   tela.querySelector('#btn-editar-escala')
     ?.addEventListener('click', () => _abrirModalEditarEscala(tela, escala));
 
+  tela.querySelector('#btn-excluir-escala')
+    ?.addEventListener('click', () => _abrirModalExcluirEscala(tela, escala));
+
   tela.querySelectorAll('[data-navegar]').forEach(btn => {
     btn.addEventListener('click', () => {
       const rota = btn.dataset.navegar;
@@ -1010,6 +1018,47 @@ function _vincularEventos(tela, escala) {
       console.error('[TelaEscala] Erro ao salvar observações:', e);
       window.__7tomToast?.exibir('Não foi possível salvar as observações. Tente novamente.', 'erro');
     }
+  });
+}
+
+function _abrirModalExcluirEscala(tela, escala) {
+  document.getElementById('modal-excluir-escala')?.remove();
+  const nome = escala.titulo || Agenda.rotuloCulto(escala.tipoCulto);
+  tela.insertAdjacentHTML('beforeend', `
+    <div class="modal-overlay" id="modal-excluir-escala" role="dialog" aria-modal="true" aria-labelledby="modal-excluir-escala-titulo">
+      <div class="modal-caixa" style="max-width:380px">
+        <div class="modal-cabecalho">
+          <h2 id="modal-excluir-escala-titulo">Excluir escala?</h2>
+          <button class="btn-icone" id="btn-fechar-excluir-escala" type="button" aria-label="Fechar">${IC.fechar}</button>
+        </div>
+        <p>A escala <strong>${esc(nome)}</strong> de ${esc(Agenda.formatarDataExibicao(escala.dataISO))} será apagada para toda a equipe, com as músicas, o tom e quem estava escalado. Não dá para desfazer.</p>
+        <p id="excluir-escala-erro" class="campo-erro" hidden role="alert"></p>
+        <div class="modal-rodape">
+          <button type="button" class="btn-secundario" id="btn-cancelar-excluir-escala">Cancelar</button>
+          <button type="button" class="btn-primario btn-perigo" id="btn-confirmar-excluir-escala">Excluir</button>
+        </div>
+      </div>
+    </div>`);
+  const modal  = document.getElementById('modal-excluir-escala');
+  const fechar = () => modal.remove();
+  document.getElementById('btn-fechar-excluir-escala')?.addEventListener('click', fechar);
+  document.getElementById('btn-cancelar-excluir-escala')?.addEventListener('click', fechar);
+  modal.addEventListener('click', ev => { if (ev.target === modal) fechar(); });
+  document.getElementById('btn-confirmar-excluir-escala')?.addEventListener('click', async (ev) => {
+    const btn  = ev.currentTarget;
+    const erro = document.getElementById('excluir-escala-erro');
+    btn.disabled = true; btn.textContent = 'Excluindo…';
+    const atual = await DB.escalas.buscarPorId(escala.id);
+    const r = await DB.escalas.removerRemoto(escala.id, Auth.usuario?.path, atual?.remotoId);
+    if (!r.ok) {
+      btn.disabled = false; btn.textContent = 'Excluir';
+      erro.textContent = r.erro ?? 'Sem conexão. Para excluir é preciso internet.';
+      erro.hidden = false;
+      return;
+    }
+    fechar();
+    window.__7tomToast?.exibir('Escala excluída.', 'sucesso');
+    Router.navegar('escalas', {}, true);
   });
 }
 

@@ -1260,3 +1260,14 @@ body:has(.nav-inferior:not([hidden])) .tela.tela-ativa {
 .agenda-linha:has(.ag-ativo:not(:checked)) .agenda-linha-quando { opacity: .5; }
 #modal-agenda .modal-rodape { display: flex; gap: var(--esp-2); flex-wrap: wrap; align-items: center; margin-top: var(--esp-4); }
 #modal-agenda .modal-rodape #btn-agenda-padrao { margin-right: auto; }
+
+/* Botão de ação destrutiva (confirmar exclusão) */
+.btn-primario.btn-perigo { background: var(--cor-erro); border-color: var(--cor-erro); color: #fff; }
+
+/* Ensaio: quem veio da escala do culto principal */
+.membro-via { color: var(--cor-texto-secundario); font-style: italic; }
+
+/* Cabeçalho da escala com muitos botões: ícones um pouco menores no celular */
+@media (max-width: 420px) {
+  .escala-cabecalho .btn-icone { width: 36px; height: 36px; }
+}

@@ -913,19 +913,24 @@ const escalas = {
    * @returns {Promise<{ok: boolean}>}
    */
   async removerRemoto(id, path, remotoId) {
-    await this.remover(id);
-    if (!remotoId || !path) return { ok: false };
+    // Escala que nunca chegou ao servidor: basta apagar no aparelho.
+    if (remotoId == null) { await this.remover(id); return { ok: true }; }
+    // Primeiro o servidor: se apagar só no aparelho, ela voltaria na próxima sincronização.
     try {
       const { error } = await supabase.rpc('deletar_escala', {
         escala_id_input: remotoId,
         path_usuario:    path,
       });
-      if (error) throw error;
-      return { ok: true };
+      if (error) {
+        const msg = error.message ?? '';
+        return { ok: false, erro: /^[A-ZÀ-Ú].*\.$/.test(msg) ? msg : 'Não foi possível excluir. Verifique a internet.' };
+      }
     } catch (e) {
       console.warn('[DB 7° Tom] Sem conexão ao remover escala remota:', e.message);
-      return { ok: false };
+      return { ok: false, erro: 'Sem conexão. Para excluir é preciso internet.' };
     }
+    await this.remover(id);
+    return { ok: true };
   },
 
   /**
