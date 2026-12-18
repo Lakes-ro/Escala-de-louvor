@@ -94,7 +94,15 @@ function limparSessao() {
 /** Usa a mensagem do servidor quando ela é uma frase para a pessoa (ex.: "CPF inválido."). */
 function _mensagemServidor(error, padrao) {
   const msg = error?.message ?? '';
-  return /^[A-ZÀ-Ú][^_]*[.!]$/.test(msg) && !/SESSAO|permission|function/i.test(msg) ? msg : padrao;
+  if (/SESSAO_INVALIDA/.test(msg)) return 'Sua sessão expirou. Saia e entre de novo.';
+  if (/SENHA_PROVISORIA/.test(msg)) return 'Troque sua senha provisória antes de fazer isso.';
+  if (/duplicate key|usuarios_pkey|unique/i.test(msg)) return 'Já existe uma conta com esse CPF.';
+  if (/check constraint/i.test(msg)) return 'O banco não aceitou um dos dados (papel ou formato). Confira e tente de novo.';
+  if (/^[A-ZÀ-Ú][^_]*[.!]$/.test(msg) && !/permission|function/i.test(msg)) return msg;
+  // Erro técnico: mostra o código para o suporte conseguir identificar a causa.
+  const cod = error?.code ? ` (código ${error.code})` : '';
+  console.error('[Auth] Erro do servidor:', error);
+  return msg ? `${padrao}${cod} Detalhe: ${msg.slice(0, 140)}` : padrao;
 }
 
 function emitir(tipo, detalhe = {}) {
