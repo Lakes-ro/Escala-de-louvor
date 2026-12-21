@@ -133,6 +133,34 @@ function _podeGerenciarMembro(m) {
   return PAPEIS_BASE.has(m.papel ?? m.funcao_id);
 }
 
+/**
+ * Converte o que a pessoa digitou na localização para o formato do banco
+ * (país.estado.igreja em minúsculas, sem acentos, espaços viram _).
+ * Ex.: "Brasil → RJ → Rio das Ostras" → "brasil.rj.rio_das_ostras".
+ */
+function normalizarPath(texto) {
+  return String(texto ?? '')
+    .toLowerCase()
+    .normalize('NFD').replace(/\p{Mn}/gu, '')
+    .replace(/\s*(→|->|>|\/|\\|,|;)\s*/g, '.')
+    .replace(/[\s-]+/g, '_')
+    .replace(/[^a-z0-9_.]/g, '')
+    .replace(/_+/g, '_')
+    .replace(/\.+/g, '.')
+    .split('.').map(seg => seg.replace(/^_+|_+$/g, '')).filter(Boolean).join('.');
+}
+
+/** Igrejas já usadas pela equipe, para sugerir no campo de localização. */
+function _igrejasConhecidas() {
+  return [...new Set(_estado.membros.map(m => m.path).filter(Boolean))].sort();
+}
+
+function _htmlSugestoesIgreja() {
+  return `<datalist id="lista-igrejas">
+    ${_igrejasConhecidas().map(p => `<option value="${p}">${formatarPath(p)}</option>`).join('')}
+  </datalist>`;
+}
+
 function aplicarFiltros() {
   const t = normalizar(_estado.termoBusca);
   _estado.filtrados = t
@@ -260,11 +288,12 @@ function htmlFormMembro(membro = null) {
             <div class="campo-grupo">
               <label class="campo-label" for="fm-path">Localização (igreja/região)</label>
               <input id="fm-path" name="path" class="campo-input" type="text"
-                value="${v.path ?? ''}" placeholder="ex: brasil.mg.igreja_central"
-                autocomplete="off" />
-              <span class="campo-dica">
-                Formato hierárquico separado por pontos (país.estado.igreja).
-                Visível apenas para administradores. ${!edit ? 'Deixe em branco para herdar sua própria igreja.' : ''}
+                value="${v.path ?? ''}" placeholder="ex: brasil.rj.rio_das_ostras"
+                list="lista-igrejas" autocomplete="off" />
+              ${_htmlSugestoesIgreja()}
+              <span class="campo-dica" id="fm-path-previa">
+                Escolha uma igreja da lista ou escreva país, estado e igreja (ex.: Brasil, RJ, Rio das Ostras).
+                ${!edit ? 'Deixe em branco para usar a sua própria igreja.' : ''}
               </span>
             </div>
           ` : ''}
@@ -356,10 +385,11 @@ function htmlModalLocalizacao(membro) {
         <form id="form-localizacao" novalidate>
           <div class="campo-grupo">
             <label class="campo-label" for="loc-path">Editar path (país.estado.igreja)</label>
-            <input id="loc-path" name="path" class="campo-input" type="text"
+            <input id="loc-path" name="path" class="campo-input" type="text" list="lista-igrejas"
               value="${membro.path ?? ''}" placeholder="ex: brasil.mg.igreja_central"
               autocomplete="off" />
-            <span class="campo-dica">Separe os níveis por pontos, sem espaços ou acentos.</span>
+            ${_htmlSugestoesIgreja()}
+            <span class="campo-dica">Escolha da lista ou escreva país, estado e igreja (ex.: Brasil, RJ, Rio das Ostras).</span>
           </div>
           <div class="modal-rodape">
             <button type="button" class="btn-secundario" id="btn-cancelar-localizacao">Cancelar</button>
@@ -391,7 +421,7 @@ function _abrirModalLocalizacao(tela, membro) {
   const form = document.getElementById('form-localizacao');
   form?.addEventListener('submit', async ev => {
     ev.preventDefault();
-    const novoPath = document.getElementById('loc-path')?.value.trim() ?? '';
+    const novoPath = normalizarPath(document.getElementById('loc-path')?.value);
     const btn = document.getElementById('btn-salvar-localizacao');
     if (btn) { btn.disabled = true; btn.textContent = 'Salvando…'; }
 
@@ -628,6 +658,17 @@ function _abrirModal(tela, membro) {
   document.getElementById('btn-cancelar-membro')?.addEventListener('click', fechar);
   modal.addEventListener('click', ev => { if (ev.target === modal) fechar(); });
 
+  // Localização: mostra como o texto vai ficar gravado
+  const campoPath = form?.querySelector('#fm-path');
+  const previaPath = form?.querySelector('#fm-path-previa');
+  if (campoPath && previaPath) {
+    const textoOriginal = previaPath.textContent;
+    campoPath.addEventListener('input', () => {
+      const p = normalizarPath(campoPath.value);
+      previaPath.textContent = p ? `Vai ficar: ${formatarPath(p)} (${p})` : textoOriginal;
+    });
+  }
+
   // Máscara CPF
   const campoCPF = form?.querySelector('#fm-cpf');
   if (campoCPF && !membro) {
@@ -667,7 +708,7 @@ function _abrirModal(tela, membro) {
         // ── CRIAÇÃO: vai para o Supabase via RPC criar_usuario ──
         const senhaConfirmacao = fd.get('senhaConfirmacao') ?? '';
         const senhaInicial     = fd.get('senhaInicial') ?? '';
-        const pathOverride      = _ehRootLogado() ? (fd.get('path') ?? '') : '';
+        const pathOverride      = _ehRootLogado() ? normalizarPath(fd.get('path')) : '';
 
         if (!senhaConfirmacao.trim()) {
           if (erroEl) { erroEl.textContent = 'Confirme sua senha para convidar.'; erroEl.hidden = false; }
@@ -701,7 +742,7 @@ function _abrirModal(tela, membro) {
         // status, path) via editar_usuario, com confirmação de senha ──
         const novoAtivo   = !!form.querySelector('[name="ativo"]')?.checked;
         const senhaStatus = fd.get('senhaStatus') ?? '';
-        const pathNovo    = _ehRootLogado() ? (fd.get('path') ?? '').trim() : undefined;
+        const pathNovo    = _ehRootLogado() ? normalizarPath(fd.get('path')) : undefined;
 
         if (!senhaStatus.trim()) {
           if (erroEl) { erroEl.textContent = 'Confirme sua senha para salvar.'; erroEl.hidden = false; }
