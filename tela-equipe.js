@@ -42,6 +42,7 @@ import { Router } from './router.js';
 import { DB }     from './db.js';
 import { htmlNavEquipe, vincularNavEquipe } from './tela-acessos.js';
 import { esc } from './seguranca.js';
+import { redefinirSenhaMembro } from './db-supabase.js';
 
 const ID_TELA = 'tela-equipe';
 
@@ -200,6 +201,7 @@ function htmlCardMembro(m) {
         <div class="membro-card-badges">
           <span class="badge ${cls}">${label}</span>
           ${m.ativo === false ? '<span class="badge">Inativo</span>' : ''}
+          ${m.ativo !== false && m.senhaProvisoria ? '<span class="badge acessos-badge-aviso">Aguardando 1º acesso</span>' : ''}
           ${badgeLocalizacao}
         </div>
       </div>
@@ -216,6 +218,10 @@ function htmlCardMembro(m) {
           ${IC.editar} Editar
         </button>` : `<span class="campo-dica" title="Alterações em líderes: abra um chamado na aba Suporte">Líder · via Suporte</span>`}
         ${podeGerenciar && !ehEuMesmo ? `
+          <button class="btn-acao-pequeno btn-nova-senha-membro" type="button"
+            data-cpf="${esc(m.cpf)}" aria-label="Gerar nova senha provisória para ${esc(m.nome)}">
+            Nova senha
+          </button>
           <button class="btn-acao-pequeno btn-acao-perigoso btn-excluir-membro" type="button"
             data-cpf="${esc(m.cpf)}" aria-label="Excluir ${esc(m.nome)}">
             ${IC.lixo} Excluir
@@ -637,6 +643,13 @@ function _vincularListaEventos(container) {
     });
   });
 
+  container.querySelectorAll('.btn-nova-senha-membro').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const m = await DB.usuarios.buscarPorCPF(btn.dataset.cpf);
+      if (m) _abrirModalNovaSenha(document.getElementById(ID_TELA), m);
+    });
+  });
+
   container.querySelectorAll('.btn-excluir-membro').forEach(btn => {
     btn.addEventListener('click', async () => {
       const m = await DB.usuarios.buscarPorCPF(btn.dataset.cpf);
@@ -683,6 +696,7 @@ function _abrirModal(tela, membro) {
   }
 
   form?.addEventListener('submit', async ev => {
+    let senhaCriada = null;
     ev.preventDefault();
     if (erroEl) erroEl.hidden = true;
 
@@ -732,10 +746,9 @@ function _abrirModal(tela, membro) {
           await DB.usuarios.salvar({ cpf: resultado.uid, uid: resultado.uid, nome, papel, instrumentos, ativo: true });
         }
 
-        window.__7tomToast?.exibir(
-          `${nome} foi convidado! Senha provisória: ${resultado.senhaTemporaria || senhaInicial.trim()} — combine com a pessoa.`,
-          'sucesso'
-        );
+        senhaCriada = { nome, senha: resultado.senhaTemporaria || senhaInicial.trim() };
+        // Traz do servidor os dados completos (igreja, CPF mascarado, situação).
+        try { if (Auth.usuario?.path) await DB.usuarios.sincronizarDeRemoto(Auth.usuario.path); } catch { /* offline */ }
 
       } else {
         // ── EDIÇÃO: sincroniza tudo (nome, papel, instrumentos,
@@ -782,6 +795,7 @@ function _abrirModal(tela, membro) {
       _estado.membros = await DB.usuarios.listarTodos();
       _atualizarLista();
       fechar();
+      if (senhaCriada) _mostrarSenhaProvisoria(tela, senhaCriada.nome, senhaCriada.senha, 'criada');
     } catch (e) {
       console.error('[TelaEquipe] Erro ao salvar:', e);
       if (erroEl) { erroEl.textContent = 'Erro inesperado. Tente novamente.'; erroEl.hidden = false; }
@@ -790,6 +804,124 @@ function _abrirModal(tela, membro) {
   });
 
   requestAnimationFrame(() => form?.querySelector('#fm-nome')?.focus());
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   ■ SENHA PROVISÓRIA (mostrar para avisar a pessoa / gerar nova)
+═══════════════════════════════════════════════════════════════════ */
+const URL_APP = 'https://setimotom.vercel.app';
+
+function _mensagemAcesso(nome, senha) {
+  const primeiro = String(nome ?? '').trim().split(/\s+/)[0] || '';
+  return `Olá, ${primeiro}! Seu acesso ao 7° Tom está pronto.\n` +
+    `Entre em ${URL_APP} com o seu CPF e a senha provisória: ${senha}\n` +
+    `No primeiro acesso o app pede para você criar a sua própria senha.`;
+}
+
+/**
+ * Mostra a senha provisória com botões para copiar e mandar pelo WhatsApp.
+ * A senha só existe neste momento: o banco guarda apenas o código dela.
+ */
+function _mostrarSenhaProvisoria(tela, nome, senha, tipo = 'criada') {
+  document.getElementById('modal-senha-provisoria')?.remove();
+  const msg = _mensagemAcesso(nome, senha);
+  tela.insertAdjacentHTML('beforeend', `
+    <div class="modal-overlay" id="modal-senha-provisoria" role="dialog" aria-modal="true" aria-labelledby="msp-titulo">
+      <div class="modal-caixa" style="max-width:420px">
+        <div class="modal-cabecalho">
+          <h2 id="msp-titulo">${tipo === 'criada' ? 'Conta criada' : 'Nova senha provisória'}</h2>
+        </div>
+        <p class="acessos-modal-texto">
+          ${tipo === 'criada' ? `<strong>${esc(nome)}</strong> já pode entrar.` : `A senha antiga de <strong>${esc(nome)}</strong> deixou de funcionar.`}
+          Passe esta senha provisória para a pessoa:
+        </p>
+        <div class="senha-provisoria-caixa">
+          <span class="senha-provisoria-valor" id="msp-senha">${esc(senha)}</span>
+        </div>
+        <p class="campo-dica">Ela entra com o próprio CPF e essa senha, e no primeiro acesso cria uma senha só dela.
+          Anote agora: por segurança, essa senha não pode ser vista de novo depois que você fechar. Se perder, use "Nova senha".</p>
+        <div class="senha-provisoria-acoes">
+          <button type="button" class="btn-secundario" id="msp-copiar-senha">Copiar senha</button>
+          <button type="button" class="btn-secundario" id="msp-copiar-msg">Copiar mensagem</button>
+          <a class="btn-secundario" id="msp-whatsapp" target="_blank" rel="noopener"
+             href="https://wa.me/?text=${encodeURIComponent(msg)}">Enviar no WhatsApp</a>
+        </div>
+        <div class="modal-rodape">
+          <button type="button" class="btn-primario" id="msp-fechar">Já anotei, fechar</button>
+        </div>
+      </div>
+    </div>`);
+
+  const modal = document.getElementById('modal-senha-provisoria');
+  const copiar = async (texto, rotulo) => {
+    try {
+      await navigator.clipboard.writeText(texto);
+      window.__7tomToast?.exibir(`${rotulo} copiada.`, 'sucesso');
+    } catch {
+      window.__7tomToast?.exibir('Não deu para copiar. Selecione e copie manualmente.', 'erro');
+    }
+  };
+  modal.querySelector('#msp-copiar-senha').addEventListener('click', () => copiar(senha, 'Senha'));
+  modal.querySelector('#msp-copiar-msg').addEventListener('click', () => copiar(msg, 'Mensagem'));
+  modal.querySelector('#msp-fechar').addEventListener('click', () => modal.remove());
+}
+
+function _abrirModalNovaSenha(tela, membro) {
+  document.getElementById('modal-nova-senha')?.remove();
+  tela.insertAdjacentHTML('beforeend', `
+    <div class="modal-overlay" id="modal-nova-senha" role="dialog" aria-modal="true" aria-labelledby="mns-titulo">
+      <div class="modal-caixa" style="max-width:400px">
+        <div class="modal-cabecalho">
+          <h2 id="mns-titulo">Gerar nova senha</h2>
+          <button class="btn-icone" type="button" data-fechar aria-label="Fechar">${IC.fechar}</button>
+        </div>
+        <p class="acessos-modal-texto">Uma senha provisória nova será criada para <strong>${esc(membro.nome)}</strong>.
+          A senha atual deixa de funcionar e a pessoa cria uma senha própria no próximo acesso.</p>
+        <form id="mns-form" novalidate>
+          <div class="campo-grupo">
+            <label class="campo-label" for="mns-senha">Confirme sua senha *</label>
+            <input id="mns-senha" class="campo-input" type="password" required
+              autocomplete="current-password" placeholder="Sua própria senha de acesso" />
+          </div>
+          <p id="mns-erro" class="campo-erro" hidden role="alert"></p>
+          <div class="modal-rodape">
+            <button type="button" class="btn-secundario" data-fechar>Cancelar</button>
+            <button type="submit" class="btn-primario" id="mns-ok">Gerar nova senha</button>
+          </div>
+        </form>
+      </div>
+    </div>`);
+
+  const modal = document.getElementById('modal-nova-senha');
+  const fechar = () => modal.remove();
+  modal.querySelectorAll('[data-fechar]').forEach(b => b.addEventListener('click', fechar));
+  modal.addEventListener('click', ev => { if (ev.target === modal) fechar(); });
+
+  modal.querySelector('#mns-form').addEventListener('submit', async ev => {
+    ev.preventDefault();
+    const senha = modal.querySelector('#mns-senha').value;
+    const erro  = modal.querySelector('#mns-erro');
+    const btn   = modal.querySelector('#mns-ok');
+    erro.hidden = true;
+    if (!senha.trim()) { erro.textContent = 'Digite sua senha.'; erro.hidden = false; return; }
+    const uid = membro.uid ?? membro.cpf;
+    btn.disabled = true; btn.textContent = 'Gerando…';
+    const r = await redefinirSenhaMembro(uid, senha);
+    const msg = r.error?.message || r.data?.erro;
+    if (msg || !r.data?.senhaTemporaria) {
+      erro.textContent = /fetch|network/i.test(msg ?? '') ? 'Sem conexão. Tente de novo.' : (msg || 'Não foi possível gerar a senha.');
+      erro.hidden = false;
+      btn.disabled = false; btn.textContent = 'Gerar nova senha';
+      return;
+    }
+    fechar();
+    await DB.usuarios.salvar({ ...membro, senhaProvisoria: true });
+    _estado.membros = await DB.usuarios.listarTodos();
+    _atualizarLista();
+    _mostrarSenhaProvisoria(tela, membro.nome, r.data.senhaTemporaria, 'nova');
+  });
+
+  requestAnimationFrame(() => modal.querySelector('#mns-senha')?.focus());
 }
 
 function init() {

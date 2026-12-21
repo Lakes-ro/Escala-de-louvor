@@ -1271,3 +1271,36 @@ body:has(.nav-inferior:not([hidden])) .tela.tela-ativa {
 @media (max-width: 420px) {
   .escala-cabecalho .btn-icone { width: 36px; height: 36px; }
 }
+
+/* Senha provisória (tela-equipe.js) */
+.senha-provisoria-caixa {
+  display: flex;
+  justify-content: center;
+  padding: var(--esp-4);
+  margin: var(--esp-3) 0;
+  background-color: var(--cor-fundo-alt);
+  border: 1px dashed var(--cor-borda);
+  border-radius: var(--raio-lg);
+}
+
+.senha-provisoria-valor {
+  font-family: ui-monospace, monospace;
+  font-size: var(--texto-2xl);
+  font-weight: 700;
+  letter-spacing: .08em;
+  color: var(--cor-texto-principal);
+  user-select: all;
+}
+
+.senha-provisoria-acoes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--esp-2);
+  margin: var(--esp-4) 0;
+}
+
+.senha-provisoria-acoes .btn-secundario {
+  flex: 1 1 140px;
+  text-align: center;
+  text-decoration: none;
+}
