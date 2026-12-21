@@ -70,6 +70,8 @@
    Paleta: índigo-azul profundo + dourado âmbar + neutros quentes
 ─────────────────────────────────────────────────────────────────── */
 .tema-claro {
+  color-scheme: light;
+
   /* Cores de marca */
   --cor-marca-primaria:    #1e1b4b;   /* índigo profundo */
   --cor-marca-secundaria:  #3730a3;   /* índigo médio */
@@ -124,6 +126,8 @@
    Paleta invertida: fundo carvão + índigo brilhante + âmbar quente
 ─────────────────────────────────────────────────────────────────── */
 .tema-escuro {
+  color-scheme: dark;
+
   --cor-marca-primaria:    #818cf8;   /* índigo claro */
   --cor-marca-secundaria:  #a5b4fc;
   --cor-marca-acento:      #f59e0b;   /* âmbar brilhante */
@@ -191,7 +195,12 @@ body {
   line-height: 1.6;
   color: var(--cor-texto-principal);
   background-color: var(--cor-fundo);
-  min-height: 100dvh;
+  height: 100vh;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;            /* só as telas rolam, a página não */
+  overscroll-behavior: none;
   transition:
     background-color var(--transicao-media),
     color var(--transicao-media);
@@ -240,8 +249,9 @@ a {
    4. CABEÇALHO
 ─────────────────────────────────────────────────────────────────── */
 #cabecalho {
-  position: sticky;
-  top: 0;
+  position: relative;
+  flex-shrink: 0;
+  padding: env(safe-area-inset-top, 0) env(safe-area-inset-right, 0) 0 env(safe-area-inset-left, 0);
   z-index: var(--z-header);
   background-color: var(--cor-header-bg);
   border-bottom: 1px solid var(--cor-header-borda);
@@ -291,8 +301,10 @@ a {
   transition: color var(--transicao-media);
 }
 
-.marca:hover .marca-numero {
-  color: var(--cor-marca-secundaria);
+@media (hover: hover) {
+  .marca:hover .marca-numero {
+    color: var(--cor-marca-secundaria);
+  }
 }
 
 .cabecalho-util {
@@ -318,9 +330,11 @@ a {
     color var(--transicao-rapida);
 }
 
-.btn-icone:hover {
-  background-color: var(--cor-hover);
-  color: var(--cor-marca-primaria);
+@media (hover: hover) {
+  .btn-icone:hover {
+    background-color: var(--cor-hover);
+    color: var(--cor-marca-primaria);
+  }
 }
 
 .btn-icone .icone {
@@ -345,7 +359,10 @@ a {
    5. LAYOUT DE TELAS
 ─────────────────────────────────────────────────────────────────── */
 #container-app {
-  height: calc(100dvh - 56px);
+  flex: 1;
+  min-height: 0;
+  padding-left: env(safe-area-inset-left, 0);
+  padding-right: env(safe-area-inset-right, 0);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -416,6 +433,7 @@ a {
   font-family: var(--fonte-display);
   line-height: 1;
   transition: color var(--transicao-media);
+  -webkit-user-select: none;
   user-select: none;
 }
 
@@ -546,8 +564,10 @@ a {
   font-weight: 400;
 }
 
-.campo-input:hover {
-  border-color: var(--cor-marca-secundaria);
+@media (hover: hover) {
+  .campo-input:hover {
+    border-color: var(--cor-marca-secundaria);
+  }
 }
 
 .campo-input:focus {
@@ -650,8 +670,10 @@ a {
   transition: color var(--transicao-rapida);
 }
 
-.btn-olho:hover {
-  color: var(--cor-texto-principal);
+@media (hover: hover) {
+  .btn-olho:hover {
+    color: var(--cor-texto-principal);
+  }
 }
 
 .btn-olho svg {
@@ -715,13 +737,17 @@ a {
   transition: opacity var(--transicao-rapida);
 }
 
-.btn-primario:hover {
-  background-color: var(--cor-btn-primario-hover);
-  box-shadow: var(--sombra-media);
+@media (hover: hover) {
+  .btn-primario:hover {
+    background-color: var(--cor-btn-primario-hover);
+    box-shadow: var(--sombra-media);
+  }
 }
 
-.btn-primario:hover::after {
-  opacity: 0.06;
+@media (hover: hover) {
+  .btn-primario:hover::after {
+    opacity: 0.06;
+  }
 }
 
 .btn-primario:active {
@@ -783,10 +809,12 @@ a {
     color var(--transicao-media);
 }
 
-.btn-secundario:hover {
-  background-color: var(--cor-hover);
-  border-color: var(--cor-marca-secundaria);
-  color: var(--cor-texto-principal);
+@media (hover: hover) {
+  .btn-secundario:hover {
+    background-color: var(--cor-hover);
+    border-color: var(--cor-marca-secundaria);
+    color: var(--cor-texto-principal);
+  }
 }
 
 .btn-acao-pequeno {
@@ -809,9 +837,11 @@ a {
     color var(--transicao-rapida);
 }
 
-.btn-acao-pequeno:hover {
-  background-color: var(--cor-hover);
-  color: var(--cor-marca-primaria);
+@media (hover: hover) {
+  .btn-acao-pequeno:hover {
+    background-color: var(--cor-hover);
+    color: var(--cor-marca-primaria);
+  }
 }
 
 .btn-acao-pequeno svg {
@@ -857,9 +887,11 @@ a {
     text-decoration-color var(--transicao-rapida);
 }
 
-.btn-link:hover {
-  text-decoration-color: currentColor;
-  color: var(--cor-marca-secundaria);
+@media (hover: hover) {
+  .btn-link:hover {
+    text-decoration-color: currentColor;
+    color: var(--cor-marca-secundaria);
+  }
 }
 
 
@@ -891,7 +923,7 @@ a {
 ─────────────────────────────────────────────────────────────────── */
 .area-toast {
   position: fixed;
-  bottom: var(--esp-5);
+  bottom: calc(var(--esp-5) + env(safe-area-inset-bottom, 0px));
   left: 50%;
   transform: translateX(-50%);
   z-index: var(--z-toast);
@@ -1013,8 +1045,19 @@ a {
   .area-toast,
   .acesso-hero,
   #btn-entrar,
-  .campo-dica {
+  .campo-dica,
+  .instalar-aviso {
     display: none !important;
+  }
+
+  /* Solta a altura fixa da tela: sem isto só a primeira página saía. */
+  body,
+  #container-app,
+  .tela.tela-ativa {
+    display: block !important;
+    height: auto !important;
+    overflow: visible !important;
+    padding-bottom: 0 !important;
   }
 
   body {

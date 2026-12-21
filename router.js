@@ -124,7 +124,7 @@ const ROTA_SEM_ACESSO = 'acesso';
 const _estado = {
   rotaAtual:  null,
   parametros: {},
-  historico:  [],
+  historico:  [],   // [{ nome, params, rolagem }]
   usuario:    null,
 };
 
@@ -175,12 +175,10 @@ function comutar(idTelaAtiva) {
       tela.style.minHeight      = '0';
       tela.scrollTop            = 0;
 
-      requestAnimationFrame(() => {
-        const focavel = tela.querySelector(
-          'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
-        );
-        focavel?.focus({ preventScroll: true });
-      });
+      // Leva o leitor de tela para a tela nova sem focar um botão ou campo
+      // (no celular isso desenhava um contorno e podia abrir o teclado).
+      tela.setAttribute('tabindex', '-1');
+      requestAnimationFrame(() => tela.focus({ preventScroll: true }));
     } else {
       tela.style.display = 'none';
     }
@@ -232,13 +230,42 @@ function navegar(nome, params = {}, replace = false) {
 
   const novoHash = `#${nome}${queryString}`;
 
-  if (replace) {
+  _guardarRolagem();
+  const entrada = { nome, params: { ...params }, rolagem: 0 };
+
+  // Tocar de novo na tela em que já se está não cria um passo a mais no "voltar".
+  if (replace || (_estado.historico.length && window.location.hash === novoHash)) {
     window.history.replaceState(null, '', novoHash);
+    _estado.historico.pop();
   } else {
     window.history.pushState(null, '', novoHash);
   }
+  _estado.historico.push(entrada);
 
   _ativarRota(nome, params);
+}
+
+/** Lembra até onde a pessoa rolou a tela que está deixando. */
+function _guardarRolagem() {
+  const atual = _estado.historico[_estado.historico.length - 1];
+  const tela  = document.querySelector('.tela.tela-ativa');
+  if (atual && tela) atual.rolagem = tela.scrollTop;
+}
+
+/** Volta para onde a pessoa estava, assim que a lista terminar de carregar. */
+function _restaurarRolagem(entrada) {
+  const alvo = entrada.rolagem;
+  const tela = document.getElementById(ROTAS.get(entrada.nome)?.tela);
+  if (!alvo || !tela) return;
+  const limite = Date.now() + 2000;
+  let tocou = false;
+  tela.addEventListener('touchstart', () => { tocou = true; }, { once: true, passive: true });
+  const tentar = () => {
+    if (tocou || Date.now() > limite || _estado.historico.at(-1) !== entrada) return;
+    if (tela.scrollHeight - tela.clientHeight >= alvo) tela.scrollTop = alvo;
+    if (Math.abs(tela.scrollTop - alvo) > 2) requestAnimationFrame(tentar);
+  };
+  requestAnimationFrame(tentar);
 }
 
 function _ativarRota(nome, params) {
@@ -253,7 +280,9 @@ function _ativarRota(nome, params) {
 
   _estado.rotaAtual  = nome;
   _estado.parametros = params;
-  _estado.historico.push(nome);
+
+  // Janela que ficou aberta na tela anterior (ex.: gesto de voltar do iPhone).
+  document.querySelectorAll('.tela .modal-overlay').forEach(modal => modal.remove());
 
   document.title = rota.titulo;
   comutar(rota.tela);
@@ -265,9 +294,8 @@ function _ativarRota(nome, params) {
 
 function voltar() {
   if (_estado.historico.length > 1) {
-    _estado.historico.pop();
-    const anterior = _estado.historico[_estado.historico.length - 1];
-    navegar(anterior, {}, true);
+    // O popstate abaixo reabre a tela anterior com os mesmos parâmetros.
+    window.history.back();
   } else {
     navegar(_estado.usuario ? ROTA_POS_LOGIN : ROTA_PADRAO, {}, true);
   }
@@ -281,7 +309,16 @@ window.addEventListener('popstate', () => {
   const rota = ROTAS.get(nome);
   if (!rota) { navegar(ROTA_PADRAO, {}, true); return; }
   if (!temAcesso(rota)) { navegar(ROTA_SEM_ACESSO, {}, true); return; }
+
+  _guardarRolagem();
+  const pilha    = _estado.historico;
+  const mesma    = (e) => e && e.nome === nome && JSON.stringify(e.params) === JSON.stringify(params);
+  const voltando = mesma(pilha[pilha.length - 2]);
+  if (voltando) pilha.pop();
+  else pilha.push({ nome, params, rolagem: 0 });
+
   _ativarRota(nome, params);
+  if (voltando) _restaurarRolagem(pilha[pilha.length - 1]);
 });
 
 /* ═══════════════════════════════════════════════════════════════════
@@ -293,11 +330,15 @@ function init(usuarioLogado = null) {
   const { nome, params } = parsearHash();
   const rota = ROTAS.get(nome);
 
-  if (!rota || !temAcesso(rota)) {
+  // O ícone da Tela de Início abre o app sem rota: quem já entrou vai direto
+  // para o início em vez de ver o login de novo (menos quem ainda está com a
+  // senha provisória, que é trocada na tela de login).
+  if (!rota || !temAcesso(rota) || (rota.publica && usuarioLogado && !usuarioLogado.senhaProvisoria)) {
     navegar(usuarioLogado ? ROTA_POS_LOGIN : ROTA_PADRAO, {}, true);
     return;
   }
 
+  _estado.historico.push({ nome, params, rolagem: 0 });
   _ativarRota(nome, params);
 }
 

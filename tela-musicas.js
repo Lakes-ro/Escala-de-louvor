@@ -629,7 +629,7 @@ function htmlFormMusica(musica = null) {
           <div class="campo-grupo">
             <label class="campo-label" for="fm-audio-arquivo">Extrair acordes do áudio</label>
             <input id="fm-audio-arquivo" class="campo-input campo-input-arquivo"
-              type="file" accept="audio/*" />
+              type="file" accept="audio/*,.mp3,.m4a,.aac,.wav" />
             <div class="campo-grupo">
               <label class="campo-label" for="fm-compasso">Compasso da música</label>
               <select id="fm-compasso" class="cifra-tom-select">

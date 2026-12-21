@@ -5,7 +5,7 @@
    ■ VERSÃO & NOMES DE CACHE
    Incrementar VERSAO_CACHE invalida e reconstrói todos os caches.
 ═══════════════════════════════════════════════════════════════════ */
-const VERSAO_CACHE   = 'v25';
+const VERSAO_CACHE   = 'v26';
 const CACHE_SHELL    = `7tom-shell-${VERSAO_CACHE}`;
 const CACHE_ASSETS   = `7tom-assets-${VERSAO_CACHE}`;
 const CACHE_FONTES   = `7tom-fontes-${VERSAO_CACHE}`;
@@ -40,6 +40,7 @@ const SHELL_OBRIGATORIO = [
   './agenda.js',
   './cifras.js',
   './seguranca.js',
+  './aparelho.js',
   './tela-dashboard.js',
   './tela-escalas.js',
   './tela-escala.js',
@@ -57,6 +58,7 @@ const ASSETS_OPCIONAIS = [
   './dropdown.js',
   './analise-audio.js',
   './analise-worker.js',
+  './apple-touch-icon.png',
   './icon-192.png',
   './icon-512.png',
   './icon-maskable-192.png',
@@ -82,7 +84,10 @@ self.addEventListener('install', (evento) => {
     (async () => {
       // Cache do shell (crítico — falha bloqueia instalação)
       const cacheShell = await caches.open(CACHE_SHELL);
-      await cacheShell.addAll(SHELL_OBRIGATORIO);
+      // cache: 'reload' ignora cópias antigas do navegador e não mistura versões
+      await cacheShell.addAll(
+        SHELL_OBRIGATORIO.map(url => new Request(url, { cache: 'reload' }))
+      );
       console.info('[SW 7° Tom] Shell obrigatório em cache.');
 
       // Cache de assets opcionais (ignora falhas individuais)

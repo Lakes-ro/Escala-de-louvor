@@ -230,9 +230,11 @@
   transition: gap var(--transicao-rapida), color var(--transicao-media);
 }
 
-.dash-proximo-acao:hover {
-  gap: var(--esp-3);
-  color: var(--cor-marca-secundaria);
+@media (hover: hover) {
+  .dash-proximo-acao:hover {
+    gap: var(--esp-3);
+    color: var(--cor-marca-secundaria);
+  }
 }
 
 .dash-proximo-acao svg {
@@ -322,10 +324,12 @@
   -webkit-tap-highlight-color: transparent;
 }
 
-.atalho-btn:hover {
-  background-color: var(--cor-hover);
-  border-color: var(--cor-marca-secundaria);
-  box-shadow: var(--sombra-sutil);
+@media (hover: hover) {
+  .atalho-btn:hover {
+    background-color: var(--cor-hover);
+    border-color: var(--cor-marca-secundaria);
+    box-shadow: var(--sombra-sutil);
+  }
 }
 
 .atalho-btn:active {
@@ -405,8 +409,10 @@
   border-bottom: none;
 }
 
-.agenda-item:hover {
-  background-color: var(--cor-hover);
+@media (hover: hover) {
+  .agenda-item:hover {
+    background-color: var(--cor-hover);
+  }
 }
 
 /* Destaque para o evento de hoje */
@@ -495,9 +501,11 @@
     color var(--transicao-rapida);
 }
 
-.agenda-item-link:hover {
-  background-color: var(--cor-hover);
-  color: var(--cor-marca-primaria);
+@media (hover: hover) {
+  .agenda-item-link:hover {
+    background-color: var(--cor-hover);
+    color: var(--cor-marca-primaria);
+  }
 }
 
 .agenda-item-link svg {
@@ -573,9 +581,11 @@
     text-decoration-color var(--transicao-rapida);
 }
 
-.btn-link:hover {
-  text-decoration-color: currentColor;
-  color: var(--cor-marca-secundaria);
+@media (hover: hover) {
+  .btn-link:hover {
+    text-decoration-color: currentColor;
+    color: var(--cor-marca-secundaria);
+  }
 }
 
 
@@ -662,7 +672,7 @@
   display: flex;
   align-items: stretch;
   justify-content: space-around;
-  padding-bottom: env(safe-area-inset-bottom, 0);
+  padding: 0 env(safe-area-inset-right, 0) env(safe-area-inset-bottom, 0) env(safe-area-inset-left, 0);
   transition:
     background-color var(--transicao-media),
     border-color var(--transicao-media);
@@ -689,7 +699,9 @@
   -webkit-tap-highlight-color: transparent;
 }
 
-.nav-btn:hover { color: var(--cor-marca-primaria); }
+@media (hover: hover) {
+  .nav-btn:hover { color: var(--cor-marca-primaria); }
+}
 
 .nav-btn.nav-ativo {
   color: var(--cor-marca-primaria);
@@ -726,7 +738,12 @@
 }
 
 body:has(.nav-inferior:not([hidden])) .tela.tela-ativa {
-  padding-bottom: calc(56px + env(safe-area-inset-bottom, 0));
+  padding-bottom: calc(56px + env(safe-area-inset-bottom, 0px));
+}
+
+/* Avisos aparecem acima do menu, não por cima dele */
+body:has(.nav-inferior:not([hidden])) .area-toast {
+  bottom: calc(56px + var(--esp-3) + env(safe-area-inset-bottom, 0px));
 }
 
 /* ───────────────────────────────────────────────────────────────────
@@ -761,7 +778,9 @@ body:has(.nav-inferior:not([hidden])) .tela.tela-ativa {
   -webkit-tap-highlight-color: transparent;
 }
 
-.acessos-aba:hover { color: var(--cor-texto-principal); }
+@media (hover: hover) {
+  .acessos-aba:hover { color: var(--cor-texto-principal); }
+}
 
 .acessos-aba-ativa {
   color: var(--cor-marca-secundaria);
@@ -998,6 +1017,7 @@ body:has(.nav-inferior:not([hidden])) .tela.tela-ativa {
   font-family: ui-monospace, monospace;
   font-size: var(--texto-lg);
   color: var(--cor-texto-principal);
+  -webkit-user-select: all;
   user-select: all;
 }
 
@@ -1007,7 +1027,9 @@ body:has(.nav-inferior:not([hidden])) .tela.tela-ativa {
 }
 
 .btn-acao-perigoso { color: var(--cor-erro); }
-.btn-acao-perigoso:hover { background-color: var(--cor-erro-bg); }
+@media (hover: hover) {
+  .btn-acao-perigoso:hover { background-color: var(--cor-erro-bg); }
+}
 .membro-card-acoes { flex-wrap: wrap; justify-content: flex-end; }
 
 /* ───────────────────────────────────────────────────────────────────
@@ -1048,7 +1070,9 @@ body:has(.nav-inferior:not([hidden])) .tela.tela-ativa {
 }
 
 .chamados-lista li:last-child .chamado-item { border-bottom: none; }
-.chamado-item:hover { background-color: var(--cor-hover); }
+@media (hover: hover) {
+  .chamado-item:hover { background-color: var(--cor-hover); }
+}
 
 .chamado-item-topo {
   display: flex;
@@ -1267,9 +1291,11 @@ body:has(.nav-inferior:not([hidden])) .tela.tela-ativa {
 /* Ensaio: quem veio da escala do culto principal */
 .membro-via { color: var(--cor-texto-secundario); font-style: italic; }
 
-/* Cabeçalho da escala com muitos botões: ícones um pouco menores no celular */
-@media (max-width: 420px) {
-  .escala-cabecalho .btn-icone { width: 36px; height: 36px; }
+/* Cabeçalho da escala com muitos botões: no celular eles descem para a
+   linha de baixo, em tamanho bom de tocar, e o título usa a largura toda. */
+@media (max-width: 480px) {
+  .escala-cabecalho { flex-wrap: wrap; justify-content: flex-end; }
+  .escala-cabecalho .escala-cab-info { flex: 1 1 calc(100% - var(--toque-min) - var(--esp-5)); }
 }
 
 /* Senha provisória (tela-equipe.js) */
@@ -1289,6 +1315,7 @@ body:has(.nav-inferior:not([hidden])) .tela.tela-ativa {
   font-weight: 700;
   letter-spacing: .08em;
   color: var(--cor-texto-principal);
+  -webkit-user-select: all;
   user-select: all;
 }
 

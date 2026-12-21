@@ -21,6 +21,7 @@ import { DB }     from './db.js';
 import { Agenda } from './agenda.js';
 import { esc } from './seguranca.js';
 import { Cifras } from './cifras.js';
+import { EH_IOS } from './aparelho.js';
 
 const ID_TELA = 'tela-escala';
 
@@ -805,10 +806,14 @@ async function _compartilharWhatsApp(escala) {
   linhas.push('', 'Cifras no app 7° Tom.');
 
   const texto = linhas.join('\n');
-  if (navigator.share && /Android|iPhone|iPad/i.test(navigator.userAgent)) {
-    try { await navigator.share({ text: texto }); return; } catch { /* cancelado: cai no link */ }
+  if (navigator.share && (EH_IOS || /Android/i.test(navigator.userAgent))) {
+    try { await navigator.share({ text: texto }); return; }
+    catch (e) { if (e?.name === 'AbortError') return; /* a pessoa desistiu */ }
   }
-  window.open(`https://wa.me/?text=${encodeURIComponent(texto)}`, '_blank', 'noopener');
+  const link = `https://wa.me/?text=${encodeURIComponent(texto)}`;
+  // O iPhone bloqueia janela nova aberta depois de buscar dados.
+  if (EH_IOS) window.location.href = link;
+  else window.open(link, '_blank', 'noopener');
 }
 
 /** cpf → motivo, de quem marcou que não pode tocar na data. */

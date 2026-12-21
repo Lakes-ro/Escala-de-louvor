@@ -24,6 +24,7 @@ import { TelaChamados }  from './tela-chamados.js';
 import { TelaEventos }   from './tela-eventos.js';
 import { TelaPerfil }    from './tela-perfil.js';
 import { Agenda }        from './agenda.js';
+import { Aparelho, ehCampoDeTexto } from './aparelho.js';
 
 const CONFIG = Object.freeze({
   CHAVE_TEMA:    '7tom:tema',
@@ -50,6 +51,9 @@ const ModuloTema = (() => {
     const escuro = tema === CONFIG.TEMA_ESCURO;
     body.classList.toggle(CONFIG.TEMA_ESCURO,  escuro);
     body.classList.toggle(CONFIG.TEMA_CLARO,  !escuro);
+    // Barra de status do celular na mesma cor do cabeçalho.
+    document.querySelectorAll('meta[name="theme-color"]')
+      .forEach(meta => { meta.content = escuro ? '#1e1d2e' : '#ffffff'; });
     if (btn) {
       btn.setAttribute('aria-label', escuro ? 'Alternar para modo claro' : 'Alternar para modo escuro');
       btn.setAttribute('title', escuro ? 'Modo claro' : 'Modo escuro');
@@ -367,10 +371,16 @@ const ModuloSync = (() => {
  *      (SKIP_WAITING).
  *   2. Quando o novo SW assume o controle (controllerchange), a página
  *      recarrega sozinha UMA vez — garantindo que HTML/CSS/JS shell
- *      fiquem sempre consistentes entre si.
+ *      fiquem sempre consistentes entre si. Se a pessoa estiver
+ *      digitando, com uma janela aberta ou lendo uma cifra, espera ela
+ *      terminar. Na primeira visita não há o que atualizar: não recarrega.
+ *   3. No iPhone o app fica dias aberto em segundo plano, então a busca
+ *      por versão nova também acontece quando ele volta para a tela.
  */
 const ModuloPWA = (() => {
+  const INTERVALO_BUSCA_MS = 30 * 60 * 1000;
   let jaRecarregou = false;
+  let ultimaBusca  = 0;
 
   function _ativarSeEmEspera(registro) {
     // Já existe um worker instalado aguardando ativação? Ativa agora.
@@ -399,29 +409,51 @@ const ModuloPWA = (() => {
     navigator.serviceWorker.addEventListener('controllerchange', () => {
       if (jaRecarregou) return; // evita loop de reload
       jaRecarregou = true;
-      console.info('[7° Tom] Novo Service Worker ativo — recarregando…');
-      window.location.reload();
+      _recarregarQuandoLivre();
     });
+  }
+
+  function _ocupado() {
+    return Router.rotaAtual === 'cifra' ||
+      ehCampoDeTexto(document.activeElement) ||
+      !!document.querySelector('.modal-overlay') ||
+      !!document.getElementById('input-senha')?.value;
+  }
+
+  function _recarregarQuandoLivre() {
+    if (_ocupado()) { setTimeout(_recarregarQuandoLivre, 2000); return; }
+    console.info('[7° Tom] Novo Service Worker ativo — recarregando…');
+    window.location.reload();
+  }
+
+  function _buscarAtualizacao(registro) {
+    if (Date.now() - ultimaBusca < INTERVALO_BUSCA_MS) return;
+    ultimaBusca = Date.now();
+    registro.update().catch(() => { /* offline — ignora */ });
   }
 
   async function registrar() {
     if (!('serviceWorker' in navigator)) return;
+    const ehAtualizacao = !!navigator.serviceWorker.controller;
     try {
       const registro = await navigator.serviceWorker.register('./sw.js', { scope: './' });
       console.info('[7° Tom] SW registrado:', registro.scope);
 
       _ativarSeEmEspera(registro);
       _observarNovasInstalacoes(registro);
-      _recarregarQuandoNovoSwAssumirControle();
+      if (ehAtualizacao) _recarregarQuandoNovoSwAssumirControle();
 
       navigator.serviceWorker.addEventListener('message', ev => {
-        if (ev.data?.tipo === '7TOM_SW_ATUALIZADO') {
+        if (ehAtualizacao && ev.data?.tipo === '7TOM_SW_ATUALIZADO') {
           ModuloToast.exibir('Atualizando o app para a versão mais recente…', 'info');
         }
       });
 
-      // Verifica se há uma versão nova assim que o app abre
-      registro.update().catch(() => { /* offline — ignora */ });
+      // Verifica se há uma versão nova ao abrir e ao voltar para o app
+      _buscarAtualizacao(registro);
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') _buscarAtualizacao(registro);
+      });
 
     } catch (e) {
       console.warn('[7° Tom] Falha ao registrar SW:', e);
@@ -436,6 +468,7 @@ const ModuloPWA = (() => {
 async function inicializar() {
   ModuloTema.init();
   ModuloToast.init();
+  Aparelho.init();
 
   // Abre IndexedDB e dispara GC silencioso em paralelo — sem await,
   // não bloqueia o carregamento do app.

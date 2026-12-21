@@ -168,8 +168,22 @@ const SCHEMA = [
 /* ═══════════════════════════════════════════════════════════════════
    ■ NÚCLEO: ABERTURA E MIGRAÇÃO
 ═══════════════════════════════════════════════════════════════════ */
+/* O iOS derruba a conexão quando o app fica muito tempo em segundo plano,
+   sem avisar por onclose. Testa antes de usar e reabre se precisar. */
+function _conexaoViva() {
+  if (!_db) return false;
+  try {
+    _db.transaction('config', 'readonly');
+    return true;
+  } catch {
+    try { _db.close(); } catch { /* já estava fechada */ }
+    _db = null;
+    return false;
+  }
+}
+
 function abrirConexao() {
-  if (_db) return Promise.resolve(_db);
+  if (_conexaoViva()) return Promise.resolve(_db);
 
   return new Promise((resolve, reject) => {
     const requisicao = indexedDB.open(NOME_BANCO, VERSAO_BANCO);

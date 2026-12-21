@@ -30,10 +30,12 @@
     color var(--transicao-media);
 }
 
-.btn-secundario:hover {
-  background-color: var(--cor-hover);
-  border-color: var(--cor-marca-secundaria);
-  color: var(--cor-texto-principal);
+@media (hover: hover) {
+  .btn-secundario:hover {
+    background-color: var(--cor-hover);
+    border-color: var(--cor-marca-secundaria);
+    color: var(--cor-texto-principal);
+  }
 }
 
 .btn-acao-pequeno {
@@ -56,9 +58,11 @@
     color var(--transicao-rapida);
 }
 
-.btn-acao-pequeno:hover {
-  background-color: var(--cor-hover);
-  color: var(--cor-marca-primaria);
+@media (hover: hover) {
+  .btn-acao-pequeno:hover {
+    background-color: var(--cor-hover);
+    color: var(--cor-marca-primaria);
+  }
 }
 
 .btn-acao-pequeno svg {
@@ -133,8 +137,10 @@
   transition: background-color var(--transicao-rapida);
 }
 
-.checkbox-label:hover {
-  background-color: var(--cor-hover);
+@media (hover: hover) {
+  .checkbox-label:hover {
+    background-color: var(--cor-hover);
+  }
 }
 
 .checkbox-label input[type="checkbox"] {
@@ -179,11 +185,12 @@
 .modal-caixa {
   width: 100%;
   max-width: 560px;
+  max-height: 92vh;
   max-height: 92dvh;
   overflow-y: auto;
   background-color: var(--cor-superfice);
   border-radius: var(--raio-xl) var(--raio-xl) 0 0;
-  padding: var(--esp-6) var(--esp-6) var(--esp-10);
+  padding: var(--esp-6) var(--esp-6) max(var(--esp-10), calc(env(safe-area-inset-bottom, 0px) + var(--esp-4)));
   box-shadow: var(--sombra-forte);
   animation: modal-subir var(--transicao-media) ease;
   transition: background-color var(--transicao-media);
@@ -429,7 +436,9 @@
 }
 
 .escala-musica-item:last-child { border-bottom: none; }
-.escala-musica-item:hover { background-color: var(--cor-hover); }
+@media (hover: hover) {
+  .escala-musica-item:hover { background-color: var(--cor-hover); }
+}
 
 .escala-musica-num {
   font-family: var(--fonte-display);
@@ -493,7 +502,9 @@
 }
 
 .escala-btn-cifra {
-  font-size: var(--texto-xs);
+  font-size: var(--texto-sm);
+  min-height: 36px;
+  padding: 0 var(--esp-2);
 }
 
 /* Membros */
@@ -596,9 +607,11 @@
 .cifra-tela-inner {
   display: flex;
   flex-direction: column;
+  width: 100%;       /* sem isto a linha mais longa alargava a tela inteira */
+  min-width: 0;
   max-width: 760px;
   margin: 0 auto;
-  padding: 0 var(--esp-4) var(--esp-16);
+  padding: var(--esp-3) var(--esp-4) var(--esp-16);
   gap: var(--esp-4);
 }
 
@@ -614,7 +627,7 @@
   border-radius: var(--raio-lg);
   box-shadow: var(--sombra-sutil);
   position: sticky;
-  top: 56px;
+  top: 0;
   z-index: var(--z-card);
   transition:
     background-color var(--transicao-media),
@@ -657,10 +670,12 @@
   -webkit-tap-highlight-color: transparent;
 }
 
-.btn-ctrl:hover {
-  background-color: var(--cor-hover);
-  color: var(--cor-marca-primaria);
-  border-color: var(--cor-marca-secundaria);
+@media (hover: hover) {
+  .btn-ctrl:hover {
+    background-color: var(--cor-hover);
+    color: var(--cor-marca-primaria);
+    border-color: var(--cor-marca-secundaria);
+  }
 }
 
 .btn-ctrl-toggle {
@@ -771,7 +786,6 @@
 
 .cifra-linha-acorde {
   color: var(--cor-marca-primaria);
-  letter-spacing: 0.06em;
   font-weight: 500;
 }
 
@@ -813,8 +827,10 @@
     color var(--transicao-media);
 }
 
-.cifra-acorde:hover {
-  background-color: var(--cor-hover);
+@media (hover: hover) {
+  .cifra-acorde:hover {
+    background-color: var(--cor-hover);
+  }
 }
 
 .cifra-vazia {
@@ -895,7 +911,9 @@
 }
 
 .musica-card:last-child { border-bottom: none; }
-.musica-card:hover { background-color: var(--cor-hover); }
+@media (hover: hover) {
+  .musica-card:hover { background-color: var(--cor-hover); }
+}
 
 .musica-card-corpo {
   display: flex;
@@ -1011,9 +1029,13 @@
    troca de tema (claro/escuro) e essa variável já se adapta aos
    dois — no tema escuro ela se comporta como um branco translúcido
    sutil (equivalente ao rgba(255,255,255,0.05) pedido). */
-.busca-sugestao-item:hover,
 .busca-sugestao-item:focus-visible {
   background-color: var(--cor-hover);
+}
+@media (hover: hover) {
+  .busca-sugestao-item:hover {
+    background-color: var(--cor-hover);
+  }
 }
 
 /* 2. Thumbnail — tamanho fixo, cantos arredondados, sem distorcer */
@@ -1116,9 +1138,13 @@
   transition: background-color var(--transicao-rapida);
 }
 
-.select-custom-item:hover,
 .select-custom-item:focus-visible {
   background-color: var(--cor-hover);
+}
+@media (hover: hover) {
+  .select-custom-item:hover {
+    background-color: var(--cor-hover);
+  }
 }
 
 .select-custom-item-ativo {
@@ -1157,7 +1183,9 @@
 }
 
 .membro-card:last-child { border-bottom: none; }
-.membro-card:hover { background-color: var(--cor-hover); }
+@media (hover: hover) {
+  .membro-card:hover { background-color: var(--cor-hover); }
+}
 
 .membro-card-inativo { opacity: 0.55; }
 
@@ -1332,7 +1360,9 @@
   stroke-linejoin: round;
 }
 
-.btn-resposta:hover { background-color: var(--cor-hover); }
+@media (hover: hover) {
+  .btn-resposta:hover { background-color: var(--cor-hover); }
+}
 
 .btn-resposta-ativo.resposta-confirmado {
   background-color: var(--cor-sucesso-bg);
@@ -1521,8 +1551,10 @@
   -webkit-tap-highlight-color: transparent;
 }
 
-.filtro-btn:hover {
-  background-color: var(--cor-hover);
+@media (hover: hover) {
+  .filtro-btn:hover {
+    background-color: var(--cor-hover);
+  }
 }
 
 .filtro-btn-ativo {
@@ -1560,7 +1592,9 @@
 }
 
 .escala-lista-item:last-child { border-bottom: none; }
-.escala-lista-item:hover { background-color: var(--cor-hover); }
+@media (hover: hover) {
+  .escala-lista-item:hover { background-color: var(--cor-hover); }
+}
 
 .escala-item-hoje {
   background-color: var(--cor-marca-acento-soft);
@@ -1800,9 +1834,11 @@
   -webkit-tap-highlight-color: transparent;
 }
 
-.perfil-acao-btn:hover {
-  background-color: var(--cor-hover);
-  border-color: var(--cor-marca-secundaria);
+@media (hover: hover) {
+  .perfil-acao-btn:hover {
+    background-color: var(--cor-hover);
+    border-color: var(--cor-marca-secundaria);
+  }
 }
 
 .perfil-acao-btn > svg {
@@ -1917,7 +1953,9 @@
 }
 
 .hist-item:last-child { border-bottom: none; }
-.hist-item:hover { background-color: var(--cor-hover); }
+@media (hover: hover) {
+  .hist-item:hover { background-color: var(--cor-hover); }
+}
 
 .hist-item-passado { opacity: 0.7; }
 
@@ -2150,7 +2188,9 @@
     border-color var(--transicao-rapida);
 }
 
-.dd-botao:hover { border-color: var(--cor-marca-secundaria); }
+@media (hover: hover) {
+  .dd-botao:hover { border-color: var(--cor-marca-secundaria); }
+}
 
 .dd-botao:focus-visible,
 .dd.dd-aberto .dd-botao {
@@ -2274,4 +2314,156 @@
 
 @media print {
   .dd-lista { display: none !important; }
+}
+
+
+/* ───────────────────────────────────────────────────────────────────
+   17. CELULAR E IPHONE (junto com aparelho.js)
+─────────────────────────────────────────────────────────────────── */
+
+/* Botões: sem espera do toque duplo, sem zoom ao apertar rápido (+1, −1)
+   e sem selecionar o texto ao segurar. */
+button,
+a,
+label,
+select,
+summary {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button,
+.nav-btn {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.tela:focus { outline: none; }
+
+@media (hover: none) {
+  button:active:not(:disabled) { opacity: .7; }
+}
+
+/* O iPhone dá zoom na tela ao tocar em campo com letra menor que 16px. */
+@media (pointer: coarse) {
+  input:not([type="checkbox"]):not([type="radio"]),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}
+
+/* Data e hora no iPhone: respeitam a largura do campo e alinham à esquerda. */
+input[type="date"],
+input[type="time"] {
+  min-width: 0;
+  max-width: 100%;
+}
+
+input::-webkit-date-and-time-value {
+  text-align: left;
+  min-height: 1.4em;
+}
+
+/* Teclado aberto: a janela ocupa só a parte visível, acima do teclado. */
+.teclado-aberto .modal-overlay {
+  top: var(--visor-topo, 0);
+  bottom: auto;
+  height: var(--visor-altura, 100%);
+}
+
+.teclado-aberto .modal-caixa {
+  max-height: calc(var(--visor-altura, 100vh) - var(--esp-2));
+  padding-bottom: var(--esp-4);
+}
+
+.teclado-aberto .nav-inferior { display: none; }
+
+/* Guia de instalação */
+.instalar-aviso {
+  display: flex;
+  align-items: center;
+  gap: var(--esp-2);
+  flex-shrink: 0;
+  padding: var(--esp-2) var(--esp-2) var(--esp-2) var(--esp-5);
+  background-color: var(--cor-marca-acento-soft);
+  border-bottom: 1px solid var(--cor-borda-sutil);
+}
+
+.instalar-aviso[hidden] { display: none; }
+
+.instalar-aviso-texto {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--texto-xs);
+  line-height: 1.4;
+  color: var(--cor-texto-secundario);
+}
+
+.instalar-aviso-texto strong {
+  display: block;
+  font-size: var(--texto-sm);
+  color: var(--cor-texto-principal);
+}
+
+.instalar-passos {
+  display: grid;
+  gap: var(--esp-4);
+  padding-left: var(--esp-6);
+  color: var(--cor-texto-secundario);
+}
+
+.instalar-passos strong { color: var(--cor-texto-principal); }
+
+.instalar-passos li::marker {
+  font-weight: 700;
+  color: var(--cor-marca-acento);
+}
+
+.instalar-icone {
+  display: inline-block;
+  vertical-align: -4px;
+  color: var(--cor-marca-secundaria);
+}
+
+.instalar-icone svg {
+  width: 20px;
+  height: 20px;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+@media (max-width: 480px) {
+  /* Equipe: nome em cima, botões embaixo (antes o nome sumia e "Excluir" saía da tela) */
+  .membro-card { flex-wrap: wrap; }
+  .membro-card:has(.btn-nova-senha-membro) .membro-card-acoes { flex-basis: 100%; }
+
+  /* Cifra: controles numa linha só */
+  .cifra-controles { gap: var(--esp-1); padding: var(--esp-2); justify-content: space-between; flex-wrap: nowrap; }
+  .cifra-controles .cifra-tom-label,
+  .cifra-controles .cifra-ctrl-divisor { display: none; }
+  .cifra-controles .btn-ctrl { min-width: 40px; padding: 0 var(--esp-2); }
+  .cifra-controles .cifra-tom-select { min-width: 0; width: 56px; padding: 0 var(--esp-2); text-align: center; text-align-last: center; }
+  .cifra-controles .btn-icone { width: 40px; }
+
+  .cifra-titulo { white-space: normal; }
+}
+
+/* iPhone SE e parecidos: a impressão sai da barra para caber */
+@media (max-width: 370px) {
+  .cifra-controles .btn-icone { display: none; }
+  .cifra-controles .btn-ctrl { min-width: 36px; padding: 0 var(--esp-1); }
+}
+
+/* Celular deitado lendo cifra: some com o cabeçalho e o menu (a seta de
+   voltar da própria cifra continua ali) para sobrar espaço de leitura. */
+@media (max-height: 480px) and (orientation: landscape) {
+  body:has(#tela-cifra.tela-ativa) #cabecalho,
+  body:has(#tela-cifra.tela-ativa) .nav-inferior { display: none; }
+  body:has(#tela-cifra.tela-ativa) #container-app { padding-top: env(safe-area-inset-top, 0); }
+  body:has(.nav-inferior:not([hidden])) #tela-cifra.tela-ativa { padding-bottom: env(safe-area-inset-bottom, 0); }
+  .cifra-header { padding-bottom: var(--esp-2); }
 }

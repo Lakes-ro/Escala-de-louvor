@@ -26,6 +26,7 @@ import { Router } from './router.js';
 import { DB }     from './db.js';
 import { Cifras } from './cifras.js';
 import { esc, urlSegura } from './seguranca.js';
+import { EH_IOS } from './aparelho.js';
 // analise-audio.js é opcional: se o arquivo não estiver publicado, o resto da tela funciona normalmente.
 let AnaliseAudio = null;
 const _carregarAnalise = import('./analise-audio.js')
@@ -439,13 +440,14 @@ async function renderizar(params = {}) {
             <a class="btn-link cifra-pdf-abrir" href="${esc(urlPdf)}" target="_blank" rel="noopener">
               Abrir partitura em tela cheia
             </a>
+            ${EH_IOS ? '' : /* no iPhone o PDF embutido mostra só a 1ª página */ `
             <iframe
               src="${esc(urlPdf)}"
               class="cifra-pdf-frame"
               title="Partitura: ${esc(musica.titulo)}"
               aria-label="Partitura em PDF"
               loading="lazy"
-            ></iframe>
+            ></iframe>`}
           </div>
         ` : ''}
 
@@ -561,19 +563,32 @@ function _vincularControles(tela, componente, musica, mapa = null, cifraTexto = 
 /**
  * Registra gesto de swipe horizontal para transpor tom no mobile.
  * Swipe direita = +1 semitom | Swipe esquerda = -1 semitom
+ *
+ * Não conta como swipe: rolar a cifra para ler uma linha longa, rolar na
+ * vertical, pinça de zoom e o gesto de voltar do iPhone (borda da tela).
  */
 function _registrarSwipe(el, componente, cb) {
   if (!el) return;
-  let startX = 0;
+  let inicio = null;
   const LIMIAR = 60; // px
+  const BORDA  = 30; // px
 
   el.addEventListener('touchstart', e => {
-    startX = e.touches[0].clientX;
+    const t      = e.touches[0];
+    const corpo  = e.target.closest?.('.cifra-corpo');
+    const rolaH  = !!corpo && corpo.scrollWidth > corpo.clientWidth + 1;
+    const naBorda = t.clientX < BORDA || t.clientX > window.innerWidth - BORDA;
+    inicio = (e.touches.length > 1 || rolaH || naBorda) ? null : { x: t.clientX, y: t.clientY };
   }, { passive: true });
 
+  el.addEventListener('touchcancel', () => { inicio = null; }, { passive: true });
+
   el.addEventListener('touchend', e => {
-    const delta = e.changedTouches[0].clientX - startX;
-    if (Math.abs(delta) < LIMIAR) return;
+    if (!inicio) return;
+    const delta  = e.changedTouches[0].clientX - inicio.x;
+    const deltaY = e.changedTouches[0].clientY - inicio.y;
+    inicio = null;
+    if (Math.abs(delta) < LIMIAR || Math.abs(delta) < Math.abs(deltaY) * 2) return;
     componente.transporPor(delta > 0 ? 1 : -1);
     cb();
   }, { passive: true });
