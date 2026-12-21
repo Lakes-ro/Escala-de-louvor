@@ -235,7 +235,9 @@ function htmlIndisponibilidade(minhas) {
       <p class="campo-dica">Marque com antecedência. A liderança vê o aviso ao montar a escala.</p>
       ${itens}
       <form id="form-indisp" class="indisp-form" novalidate>
-        <input id="indisp-data" class="campo-input" type="date" min="${hoje}" required aria-label="Data" />
+        <label class="indisp-campo">Data em que não posso
+          <input id="indisp-data" class="campo-input" type="date" min="${hoje}" required />
+        </label>
         <input id="indisp-motivo" class="campo-input" type="text" maxlength="120"
           placeholder="Motivo (opcional)" aria-label="Motivo (opcional)" />
         <button type="submit" class="btn-acao-pequeno">Marcar data</button>
