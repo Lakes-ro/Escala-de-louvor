@@ -602,7 +602,7 @@ function init() {
   garantirTelaNoDom();
 
   document.addEventListener('7tom:rota-entrada', (ev) => {
-    if (ev.detail.rota === 'cifra') renderizar(ev.detail.params);
+    if (ev.detail.rota === 'cifra') ev.detail.esperar?.(renderizar(ev.detail.params));
   });
 
   document.addEventListener('7tom:rota-saida', (ev) => {

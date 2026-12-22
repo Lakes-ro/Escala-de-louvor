@@ -300,11 +300,12 @@ function htmlFormEscalaAvulsa() {
 /* ═══════════════════════════════════════════════════════════════════
    ■ RENDERIZAÇÃO PRINCIPAL
 ═══════════════════════════════════════════════════════════════════ */
-async function renderizar() {
+async function renderizar({ silencioso = false } = {}) {
   const tela = document.getElementById(ID_TELA);
   if (!tela) return;
 
-  tela.innerHTML = `<div class="inner-page">
+  // Com dados novos do servidor, o conteúdo atual fica até o novo estar pronto.
+  if (!silencioso) tela.innerHTML = `<div class="inner-page">
     <div class="dash-skeleton" style="height:52px"></div>
     <div class="dash-skeleton" style="height:300px"></div>
   </div>`;
@@ -620,11 +621,11 @@ function _abrirModalEscala(tela) {
 function init() {
   garantirTelaNoDom();
   document.addEventListener('7tom:rota-entrada', ev => {
-    if (ev.detail.rota === 'escalas') renderizar();
+    if (ev.detail.rota === 'escalas') ev.detail.esperar?.(renderizar());
   });
   // Dados novos do servidor: redesenha se a tela estiver aberta e sem janela aberta.
   document.addEventListener('7tom:dados-atualizados', () => {
-    if (Router.rotaAtual === 'escalas' && !document.querySelector('.modal-overlay')) renderizar();
+    if (Router.rotaAtual === 'escalas' && !document.querySelector('.modal-overlay')) renderizar({ silencioso: true });
   });
 }
 

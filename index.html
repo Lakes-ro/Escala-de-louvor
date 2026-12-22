@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="pt-BR" dir="ltr">
+<html lang="pt-BR" dir="ltr" class="abrindo">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
@@ -17,19 +17,64 @@
 
   <title>7° Tom</title>
 
-  <link rel="stylesheet" href="style.css" />
-  <link rel="stylesheet" href="style-telas.css" />
-  <link rel="stylesheet" href="style-componentes.css" />
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" href="icon-192.png" type="image/png" />
   <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png" />
 
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <!-- media="print" + onload: a fonte não segura o primeiro desenho da página -->
   <link
     href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@700;900&family=Inter:wght@400;500;600&display=swap"
-    rel="stylesheet"
+    rel="stylesheet" media="print" onload="this.media='all'"
   />
+
+  <!-- Baixa ao mesmo tempo os módulos da primeira tela (senão um só descobre o outro depois de chegar) -->
+  <link rel="modulepreload" href="app.js" />
+  <link rel="modulepreload" href="auth.js" />
+  <link rel="modulepreload" href="router.js" />
+  <link rel="modulepreload" href="db.js" />
+  <link rel="modulepreload" href="db-supabase.js" />
+  <link rel="modulepreload" href="agenda.js" />
+  <link rel="modulepreload" href="aparelho.js" />
+  <link rel="modulepreload" href="seguranca.js" />
+  <link rel="modulepreload" href="tela-dashboard.js" />
+  <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/+esm" crossorigin />
+
+  <style>
+    /* Tela de abertura. Fica aqui, e não no style.css, para aparecer antes de qualquer arquivo chegar. */
+    html.abrindo body > *:not(#abertura) { visibility: hidden !important; }
+    /* O CSS chega depois do primeiro desenho: sem isto as cores entrariam com transição. */
+    html.abrindo * { transition: none !important; }
+    #abertura {
+      position: fixed; inset: 0; z-index: 1000;
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px;
+      padding: 24px; text-align: center;
+      background: #f5f3ef; color: #524f47;
+      font: 400 16px/1.5 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    }
+    .abertura-marca { font: 700 40px/1 'Playfair Display', Georgia, 'Times New Roman', serif; color: #1e1b4b; }
+    .abertura-marca span { font-size: 56px; font-weight: 900; color: #d97706; }
+    .abertura-giro {
+      width: 32px; height: 32px; border-radius: 50%;
+      border: 3px solid rgba(217, 119, 6, .25); border-top-color: #d97706;
+      animation: abertura-girar .9s linear infinite;
+    }
+    @keyframes abertura-girar { to { transform: rotate(360deg); } }
+    .abertura-titulo { margin: 0; font-size: 18px; font-weight: 600; }
+    .abertura-texto { margin: 0; max-width: 340px; }
+    .abertura-acoes { display: flex; flex-direction: column; gap: 8px; width: 100%; max-width: 300px; }
+    .abertura-acoes button {
+      min-height: 48px; padding: 12px 24px; border: 0; border-radius: 12px;
+      background: #1e1b4b; color: #f5f3ef; font: inherit; font-weight: 600; cursor: pointer;
+    }
+    #abertura [hidden] { display: none; }
+    .tema-escuro #abertura { background: #0f0e17; color: #a9a8bc; }
+    .tema-escuro .abertura-marca { color: #818cf8; }
+    .tema-escuro .abertura-marca span { color: #f59e0b; }
+    .tema-escuro .abertura-acoes button { background: #818cf8; color: #0f0e17; }
+    @media (prefers-reduced-motion: reduce) { .abertura-giro { animation-duration: 3s; } }
+  </style>
 </head>
 <body class="tema-claro">
   <script>
@@ -39,6 +84,87 @@
       if (t === 'tema-escuro' || (!t && matchMedia('(prefers-color-scheme: dark)').matches))
         document.body.className = 'tema-escuro';
     } catch (e) { /* sem armazenamento: fica o tema claro */ }
+  </script>
+
+  <!-- Primeira coisa na tela. Só sai quando o app.js sabe qual tela mostrar. -->
+  <div id="abertura" role="status" aria-live="polite">
+    <div class="abertura-marca" aria-label="7° Tom"><span>7°</span> Tom</div>
+    <div class="abertura-giro" id="abertura-giro" aria-hidden="true"></div>
+    <p class="abertura-titulo" id="abertura-titulo">Carregando...</p>
+    <p class="abertura-texto" id="abertura-texto" hidden></p>
+    <div class="abertura-acoes" id="abertura-acoes" hidden></div>
+    <noscript><p class="abertura-texto">Ative o JavaScript do navegador para usar o 7° Tom.</p></noscript>
+  </div>
+  <script>
+    /* Controla a tela de abertura. Funciona mesmo que os módulos do app não cheguem. */
+    window.__7tomAbertura = (function () {
+      function el(id) { return document.getElementById('abertura' + (id ? '-' + id : '')); }
+      var aviso = null;
+
+      function pintar(girando, titulo, texto, acoes) {
+        clearTimeout(aviso);
+        if (!el()) return;
+        el('giro').hidden = !girando;
+        el('titulo').textContent = titulo;
+        el('texto').textContent = texto || '';
+        el('texto').hidden = !texto;
+        var caixa = el('acoes');
+        caixa.textContent = '';
+        caixa.hidden = !(acoes && acoes.length);
+        (acoes || []).forEach(function (a) {
+          var b = document.createElement('button');
+          b.type = 'button';
+          b.textContent = a.rotulo;
+          b.addEventListener('click', a.aoTocar);
+          caixa.appendChild(b);
+        });
+      }
+
+      var recarregar = { rotulo: 'Tentar de novo', aoTocar: function () { location.reload(); } };
+
+      var api = {
+        recarregar: recarregar,
+        /* Volta ao "Carregando...". Se demorar, aoDemorar() só acrescenta um aviso
+           com opções: nenhuma tela é escolhida pelo tempo. */
+        carregando: function (aoDemorar) {
+          pintar(true, 'Carregando...');
+          if (aoDemorar) aviso = setTimeout(aoDemorar, 8000);
+        },
+        demora: function (texto, acoes) { pintar(true, 'Carregando...', texto, acoes); },
+        falha: function (titulo, texto, acoes) { pintar(false, titulo, texto, acoes || [recarregar]); },
+        /* Algum arquivo do app não chegou (internet caiu no meio do carregamento). */
+        falhaArquivos: function () {
+          api.falha('Não foi possível abrir o app',
+            'Verifique a internet e tente de novo. Você continua conectado à sua conta.');
+        },
+        concluir: function () {
+          clearTimeout(aviso);
+          void document.body.offsetHeight;   // aplica o CSS final ainda sem transições
+          document.documentElement.classList.remove('abrindo');
+          if (el()) el().remove();
+        }
+      };
+      /* O CSS do app vem por aqui, e não por <link rel="stylesheet">, porque o Safari não desenha
+         nada enquanto um <link> desses não chega. O app.js espera api.estilos antes de mostrar uma tela. */
+      api.estilos = Promise.all(['style.css', 'style-telas.css', 'style-componentes.css'].map(function (arquivo) {
+        return fetch(arquivo).then(function (r) {
+          if (!r.ok || !/css/.test(r.headers.get('content-type') || '')) throw new Error('CSS não carregou: ' + arquivo);
+          return r.text();
+        });
+      })).then(function (textos) {
+        textos.forEach(function (css) {
+          var tag = document.createElement('style');
+          tag.textContent = css;
+          document.head.appendChild(tag);
+        });
+      });
+      api.estilos.catch(function () { /* o app.js mostra o aviso */ });
+
+      api.carregando(function () {
+        api.demora('A internet está lenta. O app ainda está sendo carregado.', [recarregar]);
+      });
+      return api;
+    })();
   </script>
 
   <header id="cabecalho" role="banner">
@@ -78,7 +204,7 @@
 
     <section
       id="tela-acesso"
-      class="tela tela-ativa"
+      class="tela"
       data-tela="acesso"
       aria-labelledby="titulo-acesso"
     >
@@ -245,7 +371,7 @@
     aria-atomic="false"
   ></div>
 
-  <script type="module" src="app.js"></script>
+  <script type="module" src="app.js" onerror="window.__7tomAbertura.falhaArquivos()"></script>
 
 </body>
 </html>

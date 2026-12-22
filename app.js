@@ -7,22 +7,10 @@
 
 'use strict';
 
-// dropdown.js substitui todo <select> nativo (que abre fora da tela no celular).
-// É opcional: sem ele os <select> nativos continuam funcionando.
-import('./dropdown.js').catch(() => {});
 import { DB }            from './db.js';
 import { Auth }          from './auth.js';
 import { Router }        from './router.js';
 import { TelaDashboard } from './tela-dashboard.js';
-import { TelaEscalas }   from './tela-escalas.js';
-import { TelaEscala }    from './tela-escala.js';
-import { TelaCifra }     from './tela-cifra.js';
-import { TelaMusicas }   from './tela-musicas.js';
-import { TelaEquipe }    from './tela-equipe.js';
-import { TelaAcessos }   from './tela-acessos.js';
-import { TelaChamados }  from './tela-chamados.js';
-import { TelaEventos }   from './tela-eventos.js';
-import { TelaPerfil }    from './tela-perfil.js';
 import { Agenda }        from './agenda.js';
 import { Aparelho, ehCampoDeTexto } from './aparelho.js';
 
@@ -222,13 +210,17 @@ const ModuloAcesso = (() => {
 
     setCarregando(true);
     const resultado = await Auth.entrar(d, senha);
-    setCarregando(false);
 
     if (resultado.ok) {
       // Primeiro acesso: o servidor só libera os dados depois da senha definitiva.
       if (resultado.usuario?.senhaProvisoria) await pedirSenhaDefinitiva(senha);
+      // Baixa os dados antes de abrir, para o painel não aparecer vazio.
+      await ModuloSync.sincronizar(true);
+      await Agenda.carregarAgenda();
+      setCarregando(false);
       Router.navegar('dashboard', {}, true);
     } else {
+      setCarregando(false);
       mostrarErro(resultado.erro ?? 'Não foi possível acessar o sistema.');
     }
   }
@@ -321,7 +313,7 @@ const ModuloNavBar = (() => {
 
 /**
  * Mantém o aparelho em dia com o servidor:
- *   • no login e ao abrir o app já logado;
+ *   • no login e ao abrir o app já logado (chamado por ModuloAbertura);
  *   • quando a internet volta (evento online);
  *   • quando o app volta para a tela (no máximo 1 vez por minuto).
  * Primeiro envia o que foi feito offline, depois baixa tudo. Ao terminar,
@@ -333,12 +325,13 @@ const ModuloSync = (() => {
 
   async function sincronizar(forcar = false) {
     const usuario = Auth.usuario;
-    if (!usuario?.path || !navigator.onLine) return;
-    if (!forcar && Date.now() - ultimo < INTERVALO_MIN_MS) return;
+    if (!usuario?.path || !navigator.onLine) return false;
+    if (!forcar && Date.now() - ultimo < INTERVALO_MIN_MS) return false;
     ultimo = Date.now();
     const ok = await DB.sincronizarTudo(usuario.path);
     if (ok) await Agenda.carregarAgenda();
     if (ok) document.dispatchEvent(new CustomEvent('7tom:dados-atualizados'));
+    return ok;
   }
 
   function init() {
@@ -347,7 +340,6 @@ const ModuloSync = (() => {
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') sincronizar();
     });
-    if (Auth.logado) sincronizar(true);
   }
 
   return { init, sincronizar };
@@ -381,6 +373,7 @@ const ModuloPWA = (() => {
   const INTERVALO_BUSCA_MS = 30 * 60 * 1000;
   let jaRecarregou = false;
   let ultimaBusca  = 0;
+  let registrado   = false;
 
   function _ativarSeEmEspera(registro) {
     // Já existe um worker instalado aguardando ativação? Ativa agora.
@@ -433,7 +426,8 @@ const ModuloPWA = (() => {
   }
 
   async function registrar() {
-    if (!('serviceWorker' in navigator)) return;
+    if (registrado || !('serviceWorker' in navigator)) return;
+    registrado = true;
     const ehAtualizacao = !!navigator.serviceWorker.controller;
     try {
       const registro = await navigator.serviceWorker.register('./sw.js', { scope: './' });
@@ -463,6 +457,213 @@ const ModuloPWA = (() => {
   return { registrar };
 })();
 
+/* ─── Telas sob demanda ──────────────────────────────────────────── */
+
+/**
+ * Só o painel vem junto com o app. As outras telas são carregadas logo
+ * depois que a primeira aparece, ou na hora, se a pessoa abrir uma antes.
+ */
+const ModuloTelas = (() => {
+  const CARREGAR = {
+    escalas: () => import('./tela-escalas.js').then(m => m.TelaEscalas),
+    escala:  () => import('./tela-escala.js').then(m => m.TelaEscala),
+    cifra:   () => import('./tela-cifra.js').then(m => m.TelaCifra),
+    musicas: () => import('./tela-musicas.js').then(m => m.TelaMusicas),
+    equipe:  () => import('./tela-equipe.js').then(m => m.TelaEquipe),
+    acessos: () => import('./tela-acessos.js').then(m => m.TelaAcessos),
+    suporte: () => import('./tela-chamados.js').then(m => m.TelaChamados),
+    eventos: () => import('./tela-eventos.js').then(m => m.TelaEventos),
+    perfil:  () => import('./tela-perfil.js').then(m => m.TelaPerfil),
+  };
+  const prontas  = new Set();
+  const chegando = new Map();
+
+  /** @returns {Promise|null} null quando a tela já pode ser aberta */
+  function preparar(rota) {
+    if (!CARREGAR[rota] || prontas.has(rota)) return null;
+    if (!chegando.has(rota)) {
+      chegando.set(rota, CARREGAR[rota]()
+        .then(tela => { tela.init(); prontas.add(rota); })
+        .finally(() => chegando.delete(rota)));
+    }
+    return chegando.get(rota);
+  }
+
+  function prepararTodas() {
+    Object.keys(CARREGAR).forEach(rota => preparar(rota)?.catch(() => { /* tenta de novo ao abrir a tela */ }));
+  }
+
+  function init() {
+    TelaDashboard.init();
+    Router.aoPreparar(preparar);
+    document.addEventListener('7tom:tela-indisponivel', () =>
+      ModuloToast.exibir('Não foi possível abrir esta tela. Verifique a internet.', 'erro'));
+  }
+
+  return { init, preparar, prepararTodas };
+})();
+
+/* ─── Abertura ───────────────────────────────────────────────────── */
+
+/**
+ * Decide a primeira tela. O "Carregando..." do index.html só sai quando a
+ * sessão foi conferida e a tela certa está desenhada:
+ *   • sem sessão, ou sessão que o servidor recusou → login;
+ *   • sessão confirmada → painel (ou a tela do endereço);
+ *   • internet ou servidor falhou → a sessão fica. Com dados guardados no
+ *     aparelho, abre com eles e um aviso com "Tentar de novo" (o app precisa
+ *     abrir sem internet no culto). Sem dados, só o aviso.
+ */
+const ModuloAbertura = (() => {
+  const abertura = window.__7tomAbertura;
+  let aberta     = false;   // o "Carregando..." já saiu
+  let abrindo    = false;   // a tela escolhida está sendo desenhada
+  let falhou     = false;   // aviso de falha ocupando a tela
+  let tentativa  = 0;
+  let faixa      = null;    // aviso no alto, com o app aberto
+
+  /** Mostra a tela certa para o usuário (null = login) e só então tira o "Carregando...". */
+  async function mostrar(usuario) {
+    if (aberta || abrindo) return;
+    abrindo = true;
+    try {
+      await Promise.all([Router.init(usuario), abertura.estilos]);
+    } catch (e) {
+      console.error('[7° Tom] A primeira tela não carregou:', e);
+      abertura.falhaArquivos();
+      return;
+    }
+    aberta = true;
+    abertura.concluir();
+    document.querySelector('.tela.tela-ativa')?.focus({ preventScroll: true });
+    (window.requestIdleCallback ?? setTimeout)(depoisDeAbrir);
+  }
+
+  /** O que não é necessário na primeira tela. */
+  function depoisDeAbrir() {
+    ModuloTelas.prepararTodas();
+    ModuloPWA.registrar();
+    DB.abrirConexao()
+      .then(() => DB.limparDadosAntigos())
+      .catch(e => {
+        console.error('[7° Tom] Falha IndexedDB:', e);
+        ModuloToast.exibir('Erro ao acessar banco local. Recarregue.', 'erro');
+      });
+    // dropdown.js substitui todo <select> nativo (que abre fora da tela no celular).
+    // É opcional: sem ele os <select> nativos continuam funcionando.
+    import('./dropdown.js').catch(() => {});
+  }
+
+  function mostrarFalha() {
+    falhou = true;
+    abertura.falha(
+      navigator.onLine ? 'Não foi possível falar com o servidor' : 'Você está sem internet',
+      'Verifique a conexão e tente de novo. Você continua conectado à sua conta.',
+      [{ rotulo: 'Tentar de novo', aoTocar: () => abrirComSessao(Auth.usuario) }]);
+    ModuloPWA.registrar();   // uma versão nova do app pode resolver a falha
+  }
+
+  function tirarFaixa() { faixa?.remove(); faixa = null; }
+
+  function mostrarFaixa(texto) {
+    if (!faixa) {
+      faixa = document.createElement('aside');
+      faixa.className = 'instalar-aviso';
+      faixa.setAttribute('role', 'status');
+      faixa.innerHTML = `
+        <p class="instalar-aviso-texto"></p>
+        <button class="btn-acao-pequeno" type="button">Tentar de novo</button>`;
+      faixa.querySelector('button').addEventListener('click', reconferir);
+      document.getElementById('container-app').before(faixa);
+    }
+    faixa.querySelector('p').textContent = texto;
+    faixa.querySelector('button').disabled = false;
+  }
+
+  const TEXTO_SALVO = 'Sem conexão. Mostrando o que está salvo neste aparelho.';
+
+  /** Confere de novo com o app já aberto a partir dos dados guardados. */
+  async function reconferir() {
+    if (!faixa) return;
+    faixa.querySelector('button').disabled = true;
+    faixa.querySelector('p').textContent = 'Conferindo a conexão...';
+    aoConferirAberto(await Auth.conferirSessao());
+  }
+
+  function aoConferirAberto(resultado) {
+    if (!Auth.logado) return;   // sessão recusada: 7tom:logout já levou ao login
+    if (resultado === 'valida')        { tirarFaixa(); ModuloSync.sincronizar(true); }
+    else if (resultado === 'provisoria') Auth.sair();
+    else                                 mostrarFaixa(TEXTO_SALVO);
+  }
+
+  async function abrirComSessao(usuario) {
+    if (aberta || abrindo) return;
+    const vez   = ++tentativa;
+    const atual = () => vez === tentativa && !aberta && !abrindo;
+    falhou = false;
+
+    // Tudo o que não depende um do outro começa junto.
+    const conferencia = Auth.conferirSessao();
+    ModuloTelas.preparar(Router.rotaInicial(usuario))?.catch(() => { /* Router.init avisa */ });
+    // true/false = tem ou não dados guardados; null = o aparelho não deixou abrir o banco
+    let temDados = false;
+    const local = DB.prepararDono(usuario.uid, true)
+      .then(() => Promise.all([DB.temDadosLocais(), Agenda.carregarAgenda()]))
+      .then(([tem]) => { temDados = tem; })
+      .catch(e => { console.error('[7° Tom] Falha IndexedDB:', e); temDados = null; });
+
+    abertura.carregando(() => {
+      if (!atual()) return;
+      abertura.demora('A internet está lenta. Ainda estamos conferindo seu acesso.', [temDados
+        ? { rotulo: 'Abrir com o que está salvo', aoTocar: () => abrirComSalvos('Internet lenta. Mostrando o que está salvo neste aparelho.') }
+        : { rotulo: 'Tentar de novo', aoTocar: () => abrirComSessao(usuario) }]);
+    });
+
+    const [resultado] = await Promise.all([conferencia, local]);
+    if (vez !== tentativa) return;
+    if (aberta || abrindo) { aoConferirAberto(resultado); return; }
+
+    if (resultado === 'expirada') { if (Auth.logado) Auth.sair(); return; }
+    if (resultado === 'provisoria') { await mostrar(null); return; }   // a senha provisória é trocada no login
+    if (resultado === 'sem-conexao') {
+      if (temDados) await abrirComSalvos(TEXTO_SALVO);
+      else mostrarFalha();
+      return;
+    }
+
+    // Sessão confirmada. Aparelho ainda vazio: baixa os dados antes, para o painel não aparecer vazio.
+    if (temDados === false) {
+      const baixou = await ModuloSync.sincronizar(true);
+      if (!atual()) return;
+      if (!baixou) { mostrarFalha(); return; }
+      await mostrar(Auth.usuario);
+      return;
+    }
+    await mostrar(Auth.usuario);
+    ModuloSync.sincronizar(true);
+  }
+
+  async function abrirComSalvos(texto) {
+    mostrarFaixa(texto);
+    await mostrar(Auth.usuario);
+  }
+
+  function init() {
+    document.addEventListener('7tom:sessao-expirada', () => {
+      if (Auth.logado) ModuloToast.exibir('Sua sessão expirou. Entre de novo.', 'info');
+    });
+    // Saiu, ou o servidor recusou a sessão: login (inclusive durante a abertura).
+    document.addEventListener('7tom:logout', () => { tentativa++; tirarFaixa(); mostrar(null); });
+    document.addEventListener('7tom:dados-atualizados', tirarFaixa);
+    window.addEventListener('online', () => {
+      if (falhou && !aberta && Auth.logado) abrirComSessao(Auth.usuario);
+    });
+  }
+
+  return { init, mostrar, abrirComSessao };
+})();
+
 /* ─── Bootstrap ──────────────────────────────────────────────────── */
 
 async function inicializar() {
@@ -470,44 +671,30 @@ async function inicializar() {
   ModuloToast.init();
   Aparelho.init();
 
-  // Abre IndexedDB e dispara GC silencioso em paralelo — sem await,
-  // não bloqueia o carregamento do app.
-  DB.abrirConexao()
-    .then(() => DB.limparDadosAntigos())
-    .catch(e => {
-      console.error('[7° Tom] Falha IndexedDB:', e);
-      ModuloToast.exibir('Erro ao acessar banco local. Recarregue.', 'erro');
-    });
-
+  ModuloAbertura.init();
   const usuarioLogado = Auth.init();
 
-  // Dias e horários dos cultos desta igreja (guardados no aparelho).
-  await Agenda.carregarAgenda();
-
-  TelaDashboard.init();
-  TelaEscalas.init();
-  TelaEscala.init();
-  TelaCifra.init();
-  TelaMusicas.init();
-  TelaEquipe.init();
-  TelaAcessos.init();
-  TelaChamados.init();
-  TelaEventos.init();
-  TelaPerfil.init();
-
+  ModuloTelas.init();
   ModuloCPF.init();
   ModuloAcesso.init();
   ModuloNavBar.init();
-
-  Router.init(usuarioLogado);
-  ModuloPWA.registrar();
   ModuloSync.init();
 
-  console.info('[7° Tom] Pronto.', usuarioLogado?.nome ?? 'Sem sessão.');
+  if (usuarioLogado && !usuarioLogado.senhaProvisoria) await ModuloAbertura.abrirComSessao(usuarioLogado);
+  else await ModuloAbertura.mostrar(null);
+
+  console.info('[7° Tom] Pronto.', Auth.usuario?.nome ?? 'Sem sessão.');
+}
+
+function iniciarApp() {
+  inicializar().catch(e => {
+    console.error('[7° Tom] Falha ao abrir:', e);
+    window.__7tomAbertura.falhaArquivos();
+  });
 }
 
 if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', inicializar);
+  document.addEventListener('DOMContentLoaded', iniciarApp);
 } else {
-  inicializar();
+  iniciarApp();
 }

@@ -571,7 +571,7 @@ function _abrirConfirmacaoSaida(tela) {
 function init() {
   garantirTelaNoDom();
   document.addEventListener('7tom:rota-entrada', ev => {
-    if (ev.detail.rota === 'perfil') renderizar();
+    if (ev.detail.rota === 'perfil') ev.detail.esperar?.(renderizar());
   });
 }
 

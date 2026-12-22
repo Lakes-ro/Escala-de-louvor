@@ -128,6 +128,11 @@ const _estado = {
   usuario:    null,
 };
 
+/* O app.js carrega o código de cada tela sob demanda. `_preparar(nome)` devolve
+   uma promessa enquanto a tela ainda não chegou, ou null se ela já está pronta. */
+let _preparar  = null;
+let _ativacoes = 0;
+
 /* ═══════════════════════════════════════════════════════════════════
    ■ UTILITÁRIOS
 ═══════════════════════════════════════════════════════════════════ */
@@ -212,15 +217,13 @@ function navegar(nome, params = {}, replace = false) {
 
   if (!rota) {
     console.warn(`[Router 7° Tom] Rota desconhecida: "${nome}"`);
-    navegar(ROTA_PADRAO, {}, true);
-    return;
+    return navegar(ROTA_PADRAO, {}, true);
   }
 
   if (!temAcesso(rota)) {
     console.info(`[Router 7° Tom] Acesso negado à rota "${nome}". Redirecionando.`);
     // Quem já entrou e abriu uma tela que não é do seu papel volta ao início, não ao login
-    navegar(_estado.usuario ? ROTA_POS_LOGIN : ROTA_SEM_ACESSO, {}, true);
-    return;
+    return navegar(_estado.usuario ? ROTA_POS_LOGIN : ROTA_SEM_ACESSO, {}, true);
   }
 
   const queryString = Object.keys(params).length
@@ -243,7 +246,7 @@ function navegar(nome, params = {}, replace = false) {
   }
   _estado.historico.push(entrada);
 
-  _ativarRota(nome, params);
+  return _ativarRota(nome, params);
 }
 
 /** Lembra até onde a pessoa rolou a tela que está deixando. */
@@ -269,7 +272,27 @@ function _restaurarRolagem(entrada) {
   requestAnimationFrame(tentar);
 }
 
+/**
+ * Abre a tela da rota. A promessa devolvida termina quando o conteúdo
+ * local da tela está pronto (só a abertura do app precisa esperar por ela).
+ */
 function _ativarRota(nome, params) {
+  const vez    = ++_ativacoes;
+  const espera = _preparar?.(nome);
+  if (!espera) return _mostrarRota(nome, params);
+  return espera.then(
+    () => (vez === _ativacoes ? _mostrarRota(nome, params) : undefined),
+    (erro) => {
+      if (vez !== _ativacoes) return;
+      if (!_estado.rotaAtual) throw erro;   // abertura do app: quem chamou mostra o aviso
+      console.warn(`[Router 7° Tom] Tela "${nome}" não carregou:`, erro);
+      emitir('7tom:tela-indisponivel', { rota: nome });
+      if (_estado.historico.length > 1) window.history.back();
+    }
+  );
+}
+
+async function _mostrarRota(nome, params) {
   const rota = ROTAS.get(nome);
   if (!rota) return;
 
@@ -288,9 +311,12 @@ function _ativarRota(nome, params) {
   document.title = rota.titulo;
   comutar(rota.tela);
 
-  emitir('7tom:rota-entrada', { rota: nome, params, anterior: rotaAnterior });
+  // A tela que quiser ser esperada na abertura chama ev.detail.esperar(promessa).
+  const esperas = [];
+  emitir('7tom:rota-entrada', { rota: nome, params, anterior: rotaAnterior, esperar: p => esperas.push(p) });
 
   console.info(`[Router 7° Tom] → ${nome}`, params);
+  await Promise.allSettled(esperas);
 }
 
 function voltar() {
@@ -310,6 +336,8 @@ window.addEventListener('popstate', () => {
   const rota = ROTAS.get(nome);
   if (!rota) { navegar(ROTA_PADRAO, {}, true); return; }
   if (!temAcesso(rota)) { navegar(_estado.usuario ? ROTA_POS_LOGIN : ROTA_SEM_ACESSO, {}, true); return; }
+  // Tocar na marca "7° Tom" (link "#") leva ao início; quem já entrou não vê o login.
+  if (rota.publica && _estado.usuario && !_estado.usuario.senhaProvisoria) { navegar(ROTA_POS_LOGIN, {}, true); return; }
 
   _guardarRolagem();
   const pilha    = _estado.historico;
@@ -335,13 +363,26 @@ function init(usuarioLogado = null) {
   // para o início em vez de ver o login de novo (menos quem ainda está com a
   // senha provisória, que é trocada na tela de login).
   if (!rota || !temAcesso(rota) || (rota.publica && usuarioLogado && !usuarioLogado.senhaProvisoria)) {
-    navegar(usuarioLogado ? ROTA_POS_LOGIN : ROTA_PADRAO, {}, true);
-    return;
+    return navegar(usuarioLogado ? ROTA_POS_LOGIN : ROTA_PADRAO, {}, true);
   }
 
   _estado.historico.push({ nome, params, rolagem: 0 });
-  _ativarRota(nome, params);
+  return _ativarRota(nome, params);
 }
+
+/** Rota que init() vai abrir para este usuário (para já ir carregando a tela). */
+function rotaInicial(usuarioLogado) {
+  const anterior = _estado.usuario;
+  _estado.usuario = usuarioLogado;
+  const { nome } = parsearHash();
+  const rota = ROTAS.get(nome);
+  const serve = rota && !rota.publica && temAcesso(rota);
+  _estado.usuario = anterior;
+  if (serve) return nome;
+  return usuarioLogado ? ROTA_POS_LOGIN : ROTA_PADRAO;
+}
+
+function aoPreparar(fn) { _preparar = fn; }
 
 function definirUsuario(usuario) {
   _estado.usuario = usuario;
@@ -352,6 +393,8 @@ function definirUsuario(usuario) {
 ═══════════════════════════════════════════════════════════════════ */
 export const Router = {
   init,
+  rotaInicial,
+  aoPreparar,
   navegar,
   voltar,
   definirUsuario,

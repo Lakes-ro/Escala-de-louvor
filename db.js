@@ -1629,7 +1629,7 @@ const config = {
    2. Baixa o retrato atual do servidor (equipe, músicas, escalas,
       eventos) para o aparelho, para abrir tudo offline no culto.
    Chamada no login, ao abrir o app, quando a internet volta e quando
-   o app volta para a tela. Nunca lança erro: sem rede, só não faz nada.
+   o app volta para a tela. Nunca lança erro: sem rede, devolve false.
 ═══════════════════════════════════════════════════════════════════ */
 let _sincronizando = null;
 
@@ -1643,14 +1643,21 @@ function sincronizarTudo(path) {
     await passo('músicas pendentes',  () => musicas.sincronizarPendentes(path));
     await passo('escalas pendentes',  () => escalas.sincronizarPendentes(path));
     await passo('eventos pendentes',  () => eventos.sincronizarPendentes(path));
-    await passo('equipe',             () => usuarios.sincronizarDeRemoto(path));
-    await passo('músicas',            () => musicas.sincronizarDeRemoto(path));
-    await passo('escalas',            () => escalas.sincronizarDeRemoto(path));
-    await passo('eventos',            () => eventos.sincronizarDeRemoto(path));
-    await passo('indisponíveis',      () => indisponiveis.sincronizarDeRemoto());
-    await passo('mudanças da banda',  () => alteracoesBanda.sincronizarDeRemoto());
-    await passo('agenda da igreja',   () => agendaIgreja.sincronizarDeRemoto());
-    return true;
+    // Um pedido só ao servidor atende todos; aqui cada parte vai para a sua store.
+    await Promise.all([
+      (async () => {
+        await passo('músicas',          () => musicas.sincronizarDeRemoto(path));
+        await passo('escalas',          () => escalas.sincronizarDeRemoto(path));
+      })(),
+      passo('eventos',            () => eventos.sincronizarDeRemoto(path)),
+      passo('indisponíveis',      () => indisponiveis.sincronizarDeRemoto()),
+      passo('mudanças da banda',  () => alteracoesBanda.sincronizarDeRemoto()),
+      passo('agenda da igreja',   () => agendaIgreja.sincronizarDeRemoto()),
+    ]);
+    // A equipe fica por último: equipe guardada = o aparelho já recebeu tudo (ver temDadosLocais).
+    let baixou = false;
+    await passo('equipe', async () => { baixou = !!(await usuarios.sincronizarDeRemoto(path)); });
+    return baixou;
   })().finally(() => { _sincronizando = null; });
   return _sincronizando;
 }
@@ -1753,6 +1760,25 @@ async function definirTomNaEscala(escala, musicaId, tom) {
   return { ok: true, tons };
 }
 
+/**
+ * Garante que os dados do aparelho são de quem está logado; se forem de
+ * outra conta, apaga tudo antes de qualquer tela ler.
+ * @param {string} uid
+ * @param {boolean} mesmaPessoa  dados sem dono anotado (versões antigas) são desta pessoa?
+ */
+async function prepararDono(uid, mesmaPessoa) {
+  if (!uid) return;
+  const dono = await config.get('dono');
+  if (dono === uid) return;
+  if (dono || !mesmaPessoa) await apagarDadosLocais();
+  await config.set('dono', uid);
+}
+
+/** O aparelho já tem os dados da equipe para abrir sem internet? */
+async function temDadosLocais() {
+  return (await usuarios.listarTodos()).length > 0;
+}
+
 /** Apaga todos os dados do aparelho (ao sair da conta). */
 async function apagarDadosLocais() {
   const db = await abrirConexao();
@@ -1774,6 +1800,8 @@ export const DB = {
   limparDadosAntigos,
   sincronizarTudo,
   apagarDadosLocais,
+  prepararDono,
+  temDadosLocais,
   indisponiveis,
   alteracoesBanda,
   agendaIgreja,

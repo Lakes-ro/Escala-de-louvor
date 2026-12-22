@@ -38,7 +38,7 @@
 
 'use strict';
 
-import { supabase, encerrarSessaoRemota, temSessaoRemota } from './db-supabase.js';
+import { supabase, encerrarSessaoRemota, temSessaoRemota, conferirSessaoRemota } from './db-supabase.js';
 import { Router }   from './router.js';
 import { DB }       from './db.js';
 
@@ -140,6 +140,10 @@ async function entrar(cpf, senha) {
   if (data[0].ativo === false) {
     return { ok: false, erro: 'Sua conta foi desativada. Fale com a liderança da equipe.' };
   }
+
+  // Aparelho compartilhado: apaga o que tenha sobrado de outra conta antes de abrir o painel.
+  await DB.prepararDono(data[0].uid, ultimoCPF() === cpf)
+    .catch(e => console.warn('[Auth] Não foi possível conferir os dados locais:', e));
 
   salvarSessao(data[0]);
   localStorage.setItem(CHAVE_ULTIMO_CPF, cpf);
@@ -400,6 +404,7 @@ async function criarUsuario(cpfNovo, nomeNovo, papelNovo, senhaAdminConfirmacao,
 function init() {
   // O servidor encerrou a sessão (expirada ou derrubada em outro aparelho): volta para o login.
   document.addEventListener('7tom:sessao-expirada', () => { if (_sessaoAtual) sair(); });
+  document.addEventListener('7tom:usuario-atual', ev => _atualizarSessao(ev.detail));
 
   const sessao = lerSessao();
   // Sessão salva antes da API v2 não tem token do servidor: pede login de novo.
@@ -413,6 +418,18 @@ function init() {
     return sessao;
   }
   return null;
+}
+
+/** Papel, igreja ou nome mudaram no servidor: a sessão do aparelho acompanha. */
+function _atualizarSessao(u) {
+  if (!_sessaoAtual || _sessaoAtual.uid !== u.uid) return;
+  const papel = u.papel ?? _sessaoAtual.papel;
+  const path  = u.path  ?? _sessaoAtual.path;
+  const nome  = u.nome  ?? _sessaoAtual.nome;
+  if (papel === _sessaoAtual.papel && path === _sessaoAtual.path && nome === _sessaoAtual.nome) return;
+  _sessaoAtual = { ..._sessaoAtual, papel, funcao_id: papel, path, nome };
+  localStorage.setItem(CHAVE_SESSAO, JSON.stringify(_sessaoAtual));
+  Router.definirUsuario(_sessaoAtual);
 }
 
 function podeGerenciar() {
@@ -479,7 +496,7 @@ function ehMesmoUsuario(cpf) { return _sessaoAtual?.cpf === cpf; }
 function ultimoCPF()         { return localStorage.getItem(CHAVE_ULTIMO_CPF); }
 
 export const Auth = {
-  init, entrar, sair, concluirOnboarding, trocarSenha, editarPerfil, criarUsuario, excluirUsuario,
+  init, entrar, sair, conferirSessao: conferirSessaoRemota, concluirOnboarding, trocarSenha, editarPerfil, criarUsuario, excluirUsuario,
   definirStatusMembro, editarUsuario,
   podeGerenciar, ehLiderBanda, ehMesmoUsuario, ultimoCPF,
   get usuario() { return _sessaoAtual ? { ..._sessaoAtual } : null; },

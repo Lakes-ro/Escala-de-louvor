@@ -290,18 +290,18 @@ async function _carregarMinhasEscalas(cpf) {
   if (!cpf) return [];
   const hoje = Agenda.paraISO(new Date());
   const alocs = await DB.alocacoes.buscarPorUsuario(cpf).catch(() => []);
-  const itens = [];
-  for (const a of alocs) {
+  const itens = await Promise.all(alocs.map(async a => {
     const escala = await DB.escalas.buscarPorId(a.escalaId);
-    if (!escala || escala.dataISO < hoje) continue;
-    const musicas = [];
-    for (const id of escala.musicaIds ?? []) {
-      const m = await DB.musicas.buscarPorId(id);
-      if (m) musicas.push({ ...m, tomEscala: escala.tons?.[id] || m.tom || '' });
-    }
-    itens.push({ escala, instrumento: a.instrumento, herdada: !!a.herdada, musicas });
-  }
+    if (!escala || escala.dataISO < hoje) return null;
+    const ids     = escala.musicaIds ?? [];
+    const achadas = await Promise.all(ids.map(id => DB.musicas.buscarPorId(id)));
+    const musicas = achadas
+      .map((m, i) => m && { ...m, tomEscala: escala.tons?.[ids[i]] || m.tom || '' })
+      .filter(Boolean);
+    return { escala, instrumento: a.instrumento, herdada: !!a.herdada, musicas };
+  }));
   return itens
+    .filter(Boolean)
     .sort((x, y) => (x.escala.dataISO + (x.escala.horaInicio ?? '')).localeCompare(y.escala.dataISO + (y.escala.horaInicio ?? '')))
     .slice(0, 4);
 }
@@ -443,7 +443,7 @@ function htmlAtalhos(podeGerenciar) {
 /**
  * Carrega todos os dados necessários e renderiza a tela.
  */
-async function renderizar() {
+async function renderizar({ silencioso = false } = {}) {
   const tela = document.getElementById(ID_TELA);
   if (!tela) return;
 
@@ -453,8 +453,8 @@ async function renderizar() {
     return;
   }
 
-  // Estado de carregamento
-  tela.innerHTML = `
+  // Estado de carregamento (com dados novos do servidor, o painel atual fica até o novo estar pronto)
+  if (!silencioso) tela.innerHTML = `
     <div class="dash-carregando" role="status" aria-live="polite">
       <span class="sr-only">Carregando painel…</span>
       <div class="dash-skeleton dash-skeleton-saudacao"></div>
@@ -520,7 +520,7 @@ async function renderizar() {
       </div>
     `;
     document.getElementById('btn-tentar-novamente')
-      ?.addEventListener('click', renderizar, { once: true });
+      ?.addEventListener('click', () => renderizar(), { once: true });
   }
 }
 
@@ -562,12 +562,12 @@ function init() {
   // Renderiza sempre que o router entrar nesta tela
   document.addEventListener('7tom:rota-entrada', (evento) => {
     if (evento.detail.rota === 'dashboard') {
-      renderizar();
+      evento.detail.esperar?.(renderizar());
     }
   });
   // Dados novos do servidor: redesenha se a tela estiver aberta e sem janela aberta.
   document.addEventListener('7tom:dados-atualizados', () => {
-    if (Router.rotaAtual === 'dashboard' && !document.querySelector('.modal-overlay')) renderizar();
+    if (Router.rotaAtual === 'dashboard' && !document.querySelector('.modal-overlay')) renderizar({ silencioso: true });
   });
 
   // Atualiza ao receber alerta de música repetida

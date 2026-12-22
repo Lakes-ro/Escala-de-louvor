@@ -95,10 +95,20 @@ function _sincronizar() {
   const promessa = _api('api_sincronizar', { token_input: _token }).then(r => {
     if (r.error) { _sinc = null; return r; }
     for (const m of r.data?.equipe ?? []) _membros.set(m.uid, m);
+    _avisarUsuarioAtual(r.data?.usuario);
     return r;
   });
   _sinc = { em: Date.now(), promessa };
   return promessa;
+}
+/** Papel ou igreja podem ter mudado no servidor desde o login: auth.js atualiza a sessão. */
+function _avisarUsuarioAtual(u) {
+  if (!u || !_eu || u.uid !== _eu.uid) return;
+  if (u.path && u.path !== _eu.path) {
+    _eu.path = u.path;
+    _ss.set(CHAVE_EU, JSON.stringify(_eu));
+  }
+  document.dispatchEvent(new CustomEvent('7tom:usuario-atual', { detail: u }));
 }
 const _invalidarLeitura = () => { _sinc = null; };
 
@@ -340,6 +350,26 @@ export async function encerrarSessaoRemota() {
 }
 
 export const temSessaoRemota = () => !!_token;
+
+/**
+ * Pergunta ao servidor se a sessão guardada no aparelho ainda vale.
+ * Usa a função mais leve que passa pela conferência do token (a música 0
+ * não existe, então a resposta vem vazia). Só o servidor pode dizer que a
+ * sessão acabou: qualquer outra falha conta como falta de conexão.
+ * @returns {Promise<'valida'|'expirada'|'provisoria'|'sem-conexao'>}
+ */
+export async function conferirSessaoRemota() {
+  try {
+    const { error } = await _api('api_buscar_mapa_acordes', { token_input: _token, musica_id_input: 0 });
+    if (!error) return 'valida';
+    if (/SESSAO_INVALIDA/.test(error.message ?? ''))  return 'expirada';
+    if (/SENHA_PROVISORIA/.test(error.message ?? '')) return 'provisoria';
+    console.warn('[7° Tom] Sessão não conferida:', error.message);
+  } catch (e) {
+    console.warn('[7° Tom] Sessão não conferida:', e?.message ?? e);
+  }
+  return 'sem-conexao';
+}
 
 /**
  * Painel de acessos (Diretor/Associado/root): membros com último acesso e
