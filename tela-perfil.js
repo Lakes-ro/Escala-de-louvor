@@ -523,6 +523,12 @@ function _abrirModalEdicao(tela, usuario) {
     if (btn) { btn.disabled = true; btn.textContent = 'Salvando…'; }
 
     try {
+      const r = await Auth.editarPerfil(nome, instrumentos);
+      if (!r.ok) {
+        window.__7tomToast?.exibir(r.erro, 'erro');
+        if (btn) { btn.disabled = false; btn.textContent = 'Tentar novamente'; }
+        return;
+      }
       await DB.usuarios.salvar({ ...usuario, nome, instrumentos });
       if (btn) {
         btn.innerHTML = `${IC.check} Salvo!`;

@@ -279,6 +279,14 @@ const _traducoes = {
     });
     return _resultadoGestao(r);
   },
+  async editar_perfil({ nome_input, instrumentos_input }) {
+    const r = await _api('api_editar_perfil', {
+      token_input: _token, nome_input, instrumentos_input: instrumentos_input ?? [],
+    });
+    if (r.error) return r;
+    _invalidarLeitura();
+    return _ok(r.data);
+  },
   async definir_status_membro(a) {
     return _traducoes.editar_usuario({
       senha_admin_input: a.senha_admin_input, cpf_alvo_input: a.cpf_alvo_input, ativo_input: a.ativo_input,

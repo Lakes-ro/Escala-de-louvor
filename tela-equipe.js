@@ -397,6 +397,11 @@ function htmlModalLocalizacao(membro) {
             ${_htmlSugestoesIgreja()}
             <span class="campo-dica">Escolha da lista ou escreva país, estado e igreja (ex.: Brasil, RJ, Rio das Ostras).</span>
           </div>
+          <div class="campo-grupo">
+            <label class="campo-label" for="loc-senha">Sua senha (para confirmar)</label>
+            <input id="loc-senha" class="campo-input" type="password" autocomplete="current-password" />
+          </div>
+          <p id="loc-erro" class="campo-erro" hidden role="alert"></p>
           <div class="modal-rodape">
             <button type="button" class="btn-secundario" id="btn-cancelar-localizacao">Cancelar</button>
             <button type="submit" class="btn-primario" id="btn-salvar-localizacao">
@@ -428,10 +433,21 @@ function _abrirModalLocalizacao(tela, membro) {
   form?.addEventListener('submit', async ev => {
     ev.preventDefault();
     const novoPath = normalizarPath(document.getElementById('loc-path')?.value);
+    const senha    = document.getElementById('loc-senha')?.value ?? '';
+    const erroEl   = document.getElementById('loc-erro');
+    const mostrarErro = (msg) => { if (erroEl) { erroEl.textContent = msg; erroEl.hidden = false; } };
+    if (!novoPath) { mostrarErro('Escreva a igreja.'); return; }
+    if (!senha.trim()) { mostrarErro('Confirme sua senha para salvar.'); document.getElementById('loc-senha')?.focus(); return; }
     const btn = document.getElementById('btn-salvar-localizacao');
     if (btn) { btn.disabled = true; btn.textContent = 'Salvando…'; }
 
     try {
+      const r = await Auth.editarUsuario(membro.cpf, { path: novoPath }, senha);
+      if (!r.ok) {
+        mostrarErro(r.erro);
+        if (btn) { btn.disabled = false; btn.textContent = 'Salvar localização'; }
+        return;
+      }
       await DB.usuarios.salvar({ ...membro, path: novoPath });
       _estado.membros = await DB.usuarios.listarTodos();
 

@@ -218,7 +218,8 @@ function navegar(nome, params = {}, replace = false) {
 
   if (!temAcesso(rota)) {
     console.info(`[Router 7° Tom] Acesso negado à rota "${nome}". Redirecionando.`);
-    navegar(ROTA_SEM_ACESSO, {}, true);
+    // Quem já entrou e abriu uma tela que não é do seu papel volta ao início, não ao login
+    navegar(_estado.usuario ? ROTA_POS_LOGIN : ROTA_SEM_ACESSO, {}, true);
     return;
   }
 
@@ -308,7 +309,7 @@ window.addEventListener('popstate', () => {
   const { nome, params } = parsearHash();
   const rota = ROTAS.get(nome);
   if (!rota) { navegar(ROTA_PADRAO, {}, true); return; }
-  if (!temAcesso(rota)) { navegar(ROTA_SEM_ACESSO, {}, true); return; }
+  if (!temAcesso(rota)) { navegar(_estado.usuario ? ROTA_POS_LOGIN : ROTA_SEM_ACESSO, {}, true); return; }
 
   _guardarRolagem();
   const pilha    = _estado.historico;

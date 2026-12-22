@@ -446,6 +446,30 @@ async function trocarSenha(senhaAtual, senhaNova) {
   return { ok: true };
 }
 
+/**
+ * Muda o próprio nome e instrumentos no banco e na sessão deste aparelho.
+ * @returns {Promise<{ok: boolean, erro?: string}>}
+ */
+async function editarPerfil(nome, instrumentos) {
+  if (!_sessaoAtual?.cpf) return { ok: false, erro: 'Sessão inválida. Faça login novamente.' };
+  let data, error;
+  try {
+    ({ data, error } = await supabase.rpc('editar_perfil', { nome_input: nome, instrumentos_input: instrumentos }));
+  } catch {
+    return { ok: false, erro: 'Sem conexão com o servidor. Verifique sua internet.' };
+  }
+  if (error) return { ok: false, erro: _mensagemServidor(error, 'Não foi possível salvar. Tente novamente.') };
+  _sessaoAtual = {
+    ..._sessaoAtual,
+    nome:                  data?.nome ?? nome,
+    instrumentos:          data?.instrumentos ?? instrumentos,
+    instrumento_principal: data?.instrumentoPrincipal ?? instrumentos[0] ?? _sessaoAtual.instrumento_principal,
+  };
+  localStorage.setItem(CHAVE_SESSAO, JSON.stringify(_sessaoAtual));
+  Router.definirUsuario(_sessaoAtual);
+  return { ok: true };
+}
+
 /** Líder de banda: conduz a banda nos cultos em que está escalado (tom, músicas, observações). */
 function ehLiderBanda() {
   return (_sessaoAtual?.funcao_id ?? _sessaoAtual?.papel) === 'lider_banda';
@@ -455,7 +479,7 @@ function ehMesmoUsuario(cpf) { return _sessaoAtual?.cpf === cpf; }
 function ultimoCPF()         { return localStorage.getItem(CHAVE_ULTIMO_CPF); }
 
 export const Auth = {
-  init, entrar, sair, concluirOnboarding, trocarSenha, criarUsuario, excluirUsuario,
+  init, entrar, sair, concluirOnboarding, trocarSenha, editarPerfil, criarUsuario, excluirUsuario,
   definirStatusMembro, editarUsuario,
   podeGerenciar, ehLiderBanda, ehMesmoUsuario, ultimoCPF,
   get usuario() { return _sessaoAtual ? { ..._sessaoAtual } : null; },
