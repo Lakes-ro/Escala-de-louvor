@@ -513,6 +513,62 @@
   padding: 0 var(--esp-2);
 }
 
+/* Links para o Cifra Club e o Letras (links-musica.js) */
+.links-musica {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--esp-2);
+}
+
+.escala-musica-item .links-musica { grid-column: 2 / -1; }
+
+.link-musica {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--esp-2);
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 var(--esp-3);
+  background-color: var(--cor-fundo-alt);
+  color: var(--cor-marca-primaria);
+  border: 1px solid var(--cor-borda);
+  border-radius: var(--raio-md);
+  font-size: var(--texto-sm);
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.link-musica svg {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+@media (hover: hover) {
+  .link-musica:hover { background-color: var(--cor-hover); }
+}
+
+.links-musica-dica {
+  font-size: var(--texto-sm);
+  color: var(--cor-texto-secundario);
+  margin-bottom: var(--esp-3);
+}
+
+/* Na tela da cifra, no celular, os dois cabem lado a lado. */
+@media (max-width: 480px) {
+  .cifra-tela-inner .link-musica { flex: 1 1 0; gap: var(--esp-1); padding: 0 var(--esp-2); font-size: var(--texto-xs); }
+}
+
+@media print {
+  .links-musica,
+  .links-musica-dica { display: none !important; }
+}
+
 /* Membros */
 .escala-membros-lista {
   list-style: none;

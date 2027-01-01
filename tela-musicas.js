@@ -49,6 +49,7 @@ import { DB }       from './db.js';
 import { Cifras }   from './cifras.js';
 import { supabase } from './db-supabase.js';
 import { esc } from './seguranca.js';
+import { linkMusica } from './links-musica.js';
 // analise-audio.js é opcional: se o arquivo não estiver publicado, o resto da tela funciona normalmente.
 let AnaliseAudio = null;
 const _carregarAnalise = import('./analise-audio.js')
@@ -1144,18 +1145,14 @@ function _abrirModal(tela, musica) {
   document.getElementById('btn-cifraclub')?.addEventListener('click', () => {
     const tituloAtual = document.getElementById('fm-titulo')?.value.trim() ?? '';
     const autorAtual  = document.getElementById('fm-autor')?.value.trim() ?? '';
-    const query = `${tituloAtual} ${autorAtual}`.trim();
+    const url = linkMusica('tocar', { titulo: tituloAtual, autor: autorAtual });
 
-    if (!query) {
+    if (!url) {
       document.getElementById('fm-titulo')?.focus();
       return;
     }
 
-    window.open(
-      `https://www.cifraclub.com.br/busca/?q=${encodeURIComponent(query)}`,
-      '_blank',
-      'noopener,noreferrer'
-    );
+    window.open(url, '_blank', 'noopener,noreferrer');
   });
 
   form?.addEventListener('submit', async ev => {

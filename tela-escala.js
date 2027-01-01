@@ -23,6 +23,7 @@ import { esc } from './seguranca.js';
 import { Cifras } from './cifras.js';
 import { htmlFolhaEscala } from './impressao-escala.js';
 import { EH_IOS } from './aparelho.js';
+import { oQueFaco, htmlLinksMusica, htmlDicaLinks } from './links-musica.js';
 
 const ID_TELA = 'tela-escala';
 
@@ -276,7 +277,7 @@ function htmlSeletorTomEscala(musica, tons) {
     </label>`;
 }
 
-function htmlItemMusica(musica, idx, podeGerenciar, idEscala, tons = {}) {
+function htmlItemMusica(musica, idx, podeGerenciar, idEscala, tons = {}, tiposLink = []) {
   const tomEscala = _tomNaEscala(musica, tons);
   const tom = podeGerenciar
     ? htmlSeletorTomEscala(musica, tons)
@@ -316,14 +317,16 @@ function htmlItemMusica(musica, idx, podeGerenciar, idEscala, tons = {}) {
           </button>
         ` : ''}
       </div>
+      ${htmlLinksMusica(musica, tiposLink)}
     </li>
   `;
 }
 
-function htmlSecaoMusicas(musicas, podeGerenciar, idEscala, tons = {}) {
+function htmlSecaoMusicas(musicas, podeGerenciar, idEscala, tons = {}, tiposLink = []) {
   const lista = musicas.length
-    ? `<ol class="escala-musicas-lista" role="list" aria-label="Músicas da escala">
-        ${musicas.map((m, i) => htmlItemMusica(m, i, podeGerenciar, idEscala, tons)).join('')}
+    ? `${htmlDicaLinks(tiposLink)}
+       <ol class="escala-musicas-lista" role="list" aria-label="Músicas da escala">
+        ${musicas.map((m, i) => htmlItemMusica(m, i, podeGerenciar, idEscala, tons, tiposLink)).join('')}
        </ol>`
     : `<p class="escala-vazio">Nenhuma música adicionada ainda.</p>`;
 
@@ -877,11 +880,14 @@ async function renderizar(params = {}) {
       || (Auth.ehLiderBanda() && alocacoesRaw.some(a => a.cpf === Auth.usuario?.cpf));
     const indisp = podeConduzir ? await _indisponiveisNaData(escala.dataISO) : new Map();
 
+    const minhaAlocacao = alocacoesRaw.find(a => a.cpf === Auth.usuario?.cpf);
+    const tiposLink = await oQueFaco(minhaAlocacao?.instrumento);
+
     const html = `
       <div class="inner-page escala-inner">
         ${htmlCabecalho(escala, null, podeGer)}
         ${htmlAlertas(alertas)}
-        ${htmlSecaoMusicas(musicasValidas, podeConduzir, escalaId, escala.tons)}
+        ${htmlSecaoMusicas(musicasValidas, podeConduzir, escalaId, escala.tons, tiposLink)}
         ${htmlSecaoEquipe(alocacoesRaw, usuarios, podeGer, escalaId)}
         ${podeConduzir ? htmlIndisponiveis(indisp, usuarios) : ''}
         ${htmlObservacoes(escala.observacoes, podeConduzir, escalaId)}

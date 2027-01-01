@@ -27,6 +27,7 @@ import { DB }     from './db.js';
 import { Cifras } from './cifras.js';
 import { esc, urlSegura } from './seguranca.js';
 import { EH_IOS } from './aparelho.js';
+import { htmlLinksMusica } from './links-musica.js';
 // analise-audio.js é opcional: se o arquivo não estiver publicado, o resto da tela funciona normalmente.
 let AnaliseAudio = null;
 const _carregarAnalise = import('./analise-audio.js')
@@ -423,6 +424,9 @@ async function renderizar(params = {}) {
             </button>
           ` : ''}
         </div>
+
+        <!-- Aqui os dois aparecem sempre: a tela serve a quem toca e a quem canta -->
+        ${htmlLinksMusica(musica, ['tocar', 'cantar'], { completo: true })}
 
         ${htmlBannerAnalise(mapa)}
 
