@@ -213,10 +213,20 @@ function htmlBannerAnalise(mapa) {
 
 async function _salvarCifra(musica, novaCifra) {
   const resultado = await DB.musicas.salvarRemoto({ ...musica, cifra: novaCifra }, Auth.usuario?.path);
-  window.__7tomToast?.exibir('Cifra salva.', 'sucesso');
-  // Música criada offline ganha ID definitivo ao sincronizar: reabre pelo ID atual.
+  if (resultado.recusado) {
+    window.__7tomToast?.exibir(resultado.erro, 'erro');
+    return false;
+  }
+  window.__7tomToast?.exibir(
+    !resultado.ok ? 'Sem conexão — cifra salva no aparelho, será enviada depois.'
+      : resultado.musica?.origemId && !musica.origemId ? 'Cifra salva para a sua igreja.' : 'Cifra salva.',
+    resultado.ok ? 'sucesso' : 'aviso');
+  // O ID muda quando a música criada offline é enviada ou quando a do catálogo comum vira a versão da igreja.
   const idAtual = resultado?.musica?.id ?? musica.id;
-  renderizar({ id: String(idAtual) });
+  const params  = Object.fromEntries(new URLSearchParams(location.hash.split('?')[1] ?? ''));
+  if (Number(idAtual) !== Number(musica.id)) Router.navegar('cifra', { ...params, id: String(idAtual) }, true);
+  else renderizar({ ...params, id: String(idAtual) });
+  return true;
 }
 
 function _abrirEditorTexto(tela, musica, textoAtual) {
@@ -251,7 +261,7 @@ function _abrirEditorTexto(tela, musica, textoAtual) {
   document.getElementById('btn-salvar-editar-cifra')?.addEventListener('click', async ev => {
     ev.target.disabled = true;
     try {
-      await _salvarCifra(musica, document.getElementById('ec-texto').value);
+      if (!await _salvarCifra(musica, document.getElementById('ec-texto').value)) { ev.target.disabled = false; return; }
       fechar();
     } catch (e) {
       console.error('[TelaCifra] Erro ao salvar cifra:', e);

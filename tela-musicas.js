@@ -556,12 +556,26 @@ function garantirTelaNoDom() {
 /* ═══════════════════════════════════════════════════════════════════
    ■ CONSTRUTORES HTML
 ═══════════════════════════════════════════════════════════════════ */
+/**
+ * Música do catálogo de todas as igrejas, para quem não é o administrador:
+ * editar cria a versão da igreja; excluir é só com o administrador.
+ */
+function _ehDoCatalogoComum(musica) {
+  const u = Auth.usuario;
+  if (!u?.path || !musica?.path || (u.funcao_id ?? u.papel) === 'root') return false;
+  return u.path.startsWith(`${musica.path}.`);
+}
+
 function htmlCardMusica(musica) {
   const tom   = musica.tom ? `<span class="badge">${esc(musica.tom)}</span>` : '';
   const autor = musica.autor ? `<span class="musica-card-autor">${esc(musica.autor)}</span>` : '';
-  const colecaoTag = musica.colecao
-    ? `<div class="musica-card-tags"><span class="musica-tag">${esc(musica.colecao)}</span></div>`
-    : '';
+  const tags = [
+    musica.colecao  ? `<span class="musica-tag">${esc(musica.colecao)}</span>` : '',
+    musica.origemId ? '<span class="musica-tag">Versão da sua igreja</span>' : '',
+    musica.pendenteSync && musica.recusa
+      ? `<span class="badge badge-indisponivel">Não enviada: ${esc(musica.recusa)}</span>` : '',
+  ].join('');
+  const colecaoTag = tags ? `<div class="musica-card-tags">${tags}</div>` : '';
 
   return `
     <li class="musica-card" data-id="${musica.id}">
@@ -580,10 +594,11 @@ function htmlCardMusica(musica) {
           data-id="${musica.id}" aria-label="Editar ${esc(musica.titulo)}">
           ${IC.editar}
         </button>
+        ${_ehDoCatalogoComum(musica) ? '' : `
         <button class="btn-icone btn-icone-perigoso btn-excluir-musica" type="button"
           data-id="${musica.id}" aria-label="Excluir ${esc(musica.titulo)}">
           ${IC.lixo}
-        </button>
+        </button>`}
       </div>
     </li>
   `;
@@ -607,6 +622,9 @@ function htmlFormMusica(musica = null) {
           <button class="btn-icone" id="btn-fechar-musica"
             type="button" aria-label="Fechar">${IC.fechar}</button>
         </div>
+
+        ${edit && _ehDoCatalogoComum(musica)
+          ? '<p class="campo-dica">Esta música é do catálogo de todas as igrejas. O que você mudar vale só para a sua igreja.</p>' : ''}
 
         <form id="form-nova-musica" novalidate>
 
@@ -954,8 +972,9 @@ function htmlModalExcluirMusica(musica) {
             type="button" aria-label="Fechar">${IC.fechar}</button>
         </div>
         <p style="font-size:var(--texto-sm);color:var(--cor-texto-secundario);margin-bottom:var(--esp-4)">
-          Tem certeza que deseja excluir <strong>${esc(musica.titulo)}</strong> do catálogo
-          compartilhado? Essa ação é permanente e afeta todas as igrejas que usam esse catálogo.
+          ${musica.origemId
+            ? `Excluir a versão da sua igreja de <strong>${esc(musica.titulo)}</strong>? O que vocês mudaram nela se perde, e volta a valer a música do catálogo de todas as igrejas.`
+            : `Tem certeza que deseja excluir <strong>${esc(musica.titulo)}</strong>? Ela sai também das escalas. Não dá para desfazer.`}
         </p>
         <div class="modal-rodape">
           <button type="button" class="btn-secundario" id="btn-cancelar-excluir-musica">Cancelar</button>
@@ -987,13 +1006,15 @@ function _abrirModalExcluirMusica(tela, musica) {
     const resultado = await DB.musicas.removerRemoto(musica.id, Auth.usuario?.path, musica.remotoId);
 
     fechar();
-    _atualizarLista();
     window.__7tomToast?.exibir(
       resultado.ok
-        ? `${musica.titulo} foi removida do catálogo.`
-        : `${musica.titulo} removida localmente (sem conexão com o servidor).`,
-      resultado.ok ? 'sucesso' : 'aviso'
+        ? (musica.origemId ? 'Voltou a valer a música do catálogo.' : `${musica.titulo} foi excluída.`)
+        : (resultado.erro ?? 'Sem conexão — a exclusão será enviada quando a internet voltar.'),
+      resultado.ok ? 'sucesso' : resultado.recusado ? 'erro' : 'aviso'
     );
+    // A música do catálogo volta do servidor no lugar da versão excluída.
+    if (resultado.ok && musica.origemId) await DB.musicas.sincronizarDeRemoto(Auth.usuario?.path);
+    _atualizarLista();
   });
 }
 
@@ -1187,6 +1208,12 @@ function _abrirModal(tela, musica) {
         colecao: fd.get('colecao')  ?? '',
       }, sessao?.path, _mapaAtual ?? undefined);
 
+      if (resultado.recusado) {
+        if (erroEl) { erroEl.textContent = resultado.erro; erroEl.hidden = false; }
+        if (btn) { btn.disabled = false; btn.textContent = 'Tentar novamente'; }
+        return;
+      }
+
       if (btn) {
         btn.innerHTML = resultado.ok
           ? `${IC.check} Sincronizada!`
@@ -1195,8 +1222,8 @@ function _abrirModal(tela, musica) {
 
       window.__7tomToast?.exibir(
         resultado.ok
-          ? 'Música sincronizada com o catálogo compartilhado!'
-          : 'Sem conexão — salva localmente e será sincronizada automaticamente depois.',
+          ? (resultado.musica?.origemId ? 'Música salva para a sua igreja.' : 'Música salva.')
+          : 'Sem conexão — salva no aparelho, será enviada depois.',
         resultado.ok ? 'sucesso' : 'aviso'
       );
 

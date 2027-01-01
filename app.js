@@ -84,7 +84,7 @@ const ModuloToast = (() => {
     el.setAttribute('role', tipo === 'erro' ? 'alert' : 'status');
     el.textContent = mensagem;
     area.appendChild(el);
-    const t = setTimeout(() => _remover(el), CONFIG.TOAST_DURACAO);
+    const t = setTimeout(() => _remover(el), CONFIG.TOAST_DURACAO * (tipo === 'erro' ? 2 : 1));   // erro traz o motivo: mais tempo para ler
     el.addEventListener('click', () => { clearTimeout(t); _remover(el); }, { once: true });
   }
 
@@ -342,6 +342,7 @@ const ModuloSync = (() => {
 
   function init() {
     document.addEventListener('7tom:login', () => sincronizar(true));
+    document.addEventListener('7tom:envio-recusado', ev => ModuloToast.exibir(ev.detail.mensagem, 'erro'));
     window.addEventListener('online', () => sincronizar(true));
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') sincronizar();

@@ -130,7 +130,7 @@ const _linhaMembro = (m) => ({
 const _linhaMusica = (m) => ({
   id: m.id, titulo: m.titulo, autor: m.autor, tom: m.tom, cifra: m.cifra,
   url_partitura: m.urlPartitura, tags: m.tags ?? [], colecao: m.colecao ?? '',
-  path: m.path, atualizado_em: m.atualizadoEm, criado_em: m.atualizadoEm,
+  path: m.path, origem_id: m.origemId ?? null, atualizado_em: m.atualizadoEm, criado_em: m.atualizadoEm,
 });
 const _linhaEscala = (e) => ({
   id: e.id, tipo: e.tipo, tipo_culto: e.tipoCulto, titulo: e.titulo, data_iso: e.dataISO,

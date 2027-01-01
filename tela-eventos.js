@@ -387,7 +387,7 @@ function _vincularEventos(tela, dadosEventos) {
           }, ev?.remotoId);
         }
         if (r && !r.ok) {
-          window.__7tomToast?.exibir('Sem conexão — sua resposta será enviada quando a internet voltar.', 'aviso');
+          window.__7tomToast?.exibir(r.recusado ? r.erro : 'Sem conexão — sua resposta será enviada quando a internet voltar.', r.recusado ? 'erro' : 'aviso');
         }
         // Re-renderiza apenas este card
         renderizar();
@@ -404,7 +404,7 @@ function _vincularEventos(tela, dadosEventos) {
       const ev       = await DB.eventos.buscarPorId(eventoId);
       if (!ev) return;
       const r = await DB.eventos.encerrarRemoto(ev);
-      if (!r.ok) window.__7tomToast?.exibir('Não foi possível encerrar no servidor. Tente de novo com internet.', 'aviso');
+      if (!r.ok) window.__7tomToast?.exibir(r.recusado ? r.erro : 'Sem conexão — o fim das inscrições será enviado quando a internet voltar.', r.recusado ? 'erro' : 'aviso');
       renderizar();
     });
   });
@@ -447,6 +447,11 @@ function _abrirModalEvento(tela) {
 
     try {
       const r = await Agenda.criarEventoDinamico(dados, Auth.usuario?.path);
+      if (r.recusado) {
+        window.__7tomToast?.exibir(r.erro, 'erro');
+        if (btn) { btn.disabled = false; btn.textContent = 'Tentar novamente'; }
+        return;
+      }
       if (!r.ok) {
         window.__7tomToast?.exibir('Sem conexão — o evento será enviado à equipe quando a internet voltar.', 'aviso');
       }

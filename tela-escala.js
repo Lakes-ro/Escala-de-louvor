@@ -223,6 +223,12 @@ function _abrirModalEditarEscala(tela, escala) {
       };
       const resultado = await DB.escalas.salvarRemoto(atualizada, Auth.usuario?.path);
 
+      if (resultado.recusado) {
+        if (erroEl) { erroEl.textContent = resultado.erro; erroEl.hidden = false; }
+        if (btn) { btn.disabled = false; btn.textContent = 'Salvar alterações'; }
+        return;
+      }
+
       window.__7tomToast?.exibir(
         resultado.ok
           ? 'Escala atualizada e sincronizada!'
@@ -240,6 +246,11 @@ function _abrirModalEditarEscala(tela, escala) {
   });
 
   requestAnimationFrame(() => form?.querySelector('#ee-titulo')?.focus());
+}
+
+/** O servidor recusou (mostra o motivo) ou faltou internet (mostra `semInternet`). */
+function _avisarNaoEnviado(resultado, semInternet) {
+  window.__7tomToast?.exibir(resultado.recusado ? resultado.erro : semInternet, resultado.recusado ? 'erro' : 'aviso');
 }
 
 function htmlAlertas(alertas) {
@@ -574,7 +585,7 @@ function _vincularSelecaoMusica(escopo, escalaId, fechar) {
 
         const resultado = await DB.escalas.salvarRemoto(escala, Auth.usuario?.path);
         if (!resultado.ok) {
-          window.__7tomToast?.exibir('Sem conexão — salvo localmente, será sincronizado depois.', 'aviso');
+          _avisarNaoEnviado(resultado, 'Sem conexão — salvo no aparelho, será enviado depois.');
         }
 
         fechar();
@@ -764,7 +775,7 @@ function _vincularSelecaoMembro(escopo, listaUsuarios, modal, tela, escalaId, fe
             escala?.remotoId
           );
           if (!resultado.ok) {
-            window.__7tomToast?.exibir('Sem conexão — alocação salva localmente.', 'aviso');
+            _avisarNaoEnviado(resultado, 'Sem conexão — salvo no aparelho, será enviado depois.');
           }
           fechar();
           renderizar({ id: String(escalaId) });
@@ -967,7 +978,7 @@ function _vincularEventos(tela, escala) {
       escala.musicaIds = (escala.musicaIds ?? []).filter(id => id !== musId);
       const resultado = await DB.escalas.salvarRemoto(escala, Auth.usuario?.path);
       if (!resultado.ok) {
-        window.__7tomToast?.exibir('Sem conexão — removido localmente, será sincronizado depois.', 'aviso');
+        _avisarNaoEnviado(resultado, 'Sem conexão — removida no aparelho, será enviado depois.');
       }
       renderizar({ id: String(escId) });
     });
@@ -986,7 +997,7 @@ function _vincularEventos(tela, escala) {
       atual.musicaIds = ids;
       const resultado = await DB.escalas.salvarRemoto(atual, Auth.usuario?.path);
       if (!resultado.ok) {
-        window.__7tomToast?.exibir('Sem conexão — ordem salva no aparelho, será sincronizada depois.', 'aviso');
+        _avisarNaoEnviado(resultado, 'Sem conexão — ordem salva no aparelho, será enviada depois.');
       }
       renderizar({ id: String(escId) });
     });
@@ -1006,7 +1017,7 @@ function _vincularEventos(tela, escala) {
         const escalaAtual = await DB.escalas.buscarPorId(escId);
         const resultado = await DB.alocacoes.removerRemoto(escId, cpf, escalaAtual?.remotoId);
         if (!resultado.ok) {
-          window.__7tomToast?.exibir('Sem conexão — removido localmente.', 'aviso');
+          _avisarNaoEnviado(resultado, 'Sem conexão — a retirada será enviada quando a internet voltar.');
         }
         renderizar({ id: String(escId) });
       } catch (e) {
@@ -1024,6 +1035,8 @@ function _vincularEventos(tela, escala) {
       if (!escala) throw new Error('Escala não encontrada.');
       escala.observacoes = obs;
       const resultado = await DB.escalas.salvarRemoto(escala, Auth.usuario?.path);
+
+      if (resultado.recusado) { _avisarNaoEnviado(resultado); return; }
 
       _mostrarFeedback(ev.target, 'Salvo!');
       window.__7tomToast?.exibir(

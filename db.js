@@ -289,7 +289,91 @@ function _novoIdTemporario() {
 /** Verdadeiro quando a RPC não existe, não tem essa assinatura ou foi fechada ao público. */
 function _erroFuncaoInexistente(erro) {
   const msg = `${erro?.code ?? ''} ${erro?.message ?? ''}`;
-  return /PGRST202|42883|42501|Could not find the function|does not exist|permission denied/i.test(msg);
+  return /PGRST202|42883|Could not find the function|does not exist|permission denied/i.test(msg);
+}
+
+/**
+ * O servidor recebeu o pedido e disse não (regra, permissão ou dado inválido)?
+ * Devolve o motivo para mostrar à pessoa; null = falta de conexão ou sessão
+ * vencida, casos em que vale guardar no aparelho e tentar de novo depois.
+ */
+function _motivoRecusa(erro) {
+  const msg = erro?.message ?? '';
+  if (/SESSAO_INVALIDA|SENHA_PROVISORIA/.test(msg)) return null;
+  if (!/^(P0001|42501|22...|23...)$/.test(erro?.code ?? '')) return null;
+  return /^[A-ZÀ-Ú]/.test(msg) && /[.!?]$|https:\/\/$/.test(msg) ? msg : 'O servidor não aceitou esta mudança.';
+}
+
+/** Avisa o app que algo feito sem internet não foi aceito pelo servidor. */
+function _avisarRecusa(oque, motivo) {
+  document.dispatchEvent(new CustomEvent('7tom:envio-recusado', { detail: { mensagem: `${oque} não foi aceita: ${motivo}` } }));
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   ■ REMOÇÕES FEITAS SEM INTERNET
+   Ficam numa fila em config('remocoesPendentes') até o servidor confirmar.
+   Enquanto estão na fila, o que vem do servidor não traz o item de volta.
+   Cada item: { chave, tipo: 'alocacao'|'resposta'|'musica'|'encerrar', id, cpf? }
+   (`id` é sempre o do servidor).
+═══════════════════════════════════════════════════════════════════ */
+const CHAVE_REMOCOES = 'remocoesPendentes';
+
+const _REMOCOES = {
+  alocacao: { oque: 'A retirada da escala',       rpc: (r) => supabase.rpc('remover_alocacao', { escala_id_input: r.id, usuario_cpf_input: r.cpf }) },
+  resposta: { oque: 'A mudança da sua resposta',  rpc: (r) => supabase.rpc('remover_resposta', { evento_id_input: r.id, usuario_cpf_input: r.cpf }) },
+  musica:   { oque: 'A exclusão da música',       rpc: (r) => supabase.rpc('deletar_musica',   { musica_id_input: r.id }) },
+  encerrar: { oque: 'O fim das inscrições',       rpc: (r) => supabase.rpc('encerrar_evento',  { evento_id_input: r.id }) },
+};
+
+const _chaveRemocao = (tipo, id, cpf) => [tipo, id, cpf].filter(v => v != null).join(':');
+
+/** Lê e regrava a fila numa transação só, para duas telas não se atropelarem. */
+function _mudarRemocoes(mudar) {
+  return executar('config', 'readwrite', (tx) => {
+    const store = tx.objectStore('config');
+    const req   = store.get(CHAVE_REMOCOES);
+    req.onsuccess = () => store.put({
+      chave: CHAVE_REMOCOES, valor: mudar(req.result?.valor ?? []), atualizadoEm: new Date().toISOString(),
+    });
+    return true;   // resolve no fim da transação
+  });
+}
+const _enfileirarRemocao = (r) => {
+  const chave = _chaveRemocao(r.tipo, r.id, r.cpf);
+  return _mudarRemocoes(fila => [...fila.filter(x => x.chave !== chave), { ...r, chave }]);
+};
+const _esquecerRemocao = (chave) => _mudarRemocoes(fila => fila.filter(x => x.chave !== chave));
+
+/** Chaves que ainda esperam envio (para não trazer de volta o que foi removido). */
+async function _remocoesNaFila() {
+  return new Set(((await config.get(CHAVE_REMOCOES)) ?? []).map(r => r.chave));
+}
+
+/**
+ * Remove no servidor; sem internet, põe na fila.
+ * @returns {Promise<{ok: boolean, recusado?: boolean, erro?: string}>}
+ */
+async function _removerOuEnfileirar(r) {
+  let error;
+  try { ({ error } = await _REMOCOES[r.tipo].rpc(r)); } catch (e) { error = e; }
+  if (!error) return { ok: true };
+  const erro = _motivoRecusa(error);
+  if (erro) return { ok: false, recusado: true, erro };
+  console.warn('[DB 7° Tom] Sem conexão — remoção guardada para enviar depois:', error.message);
+  await _enfileirarRemocao(r);
+  return { ok: false };
+}
+
+/** Envia as remoções guardadas. Recusada pelo servidor: sai da fila e o item volta. */
+async function _enviarRemocoes() {
+  for (const r of (await config.get(CHAVE_REMOCOES)) ?? []) {
+    let error;
+    try { ({ error } = await _REMOCOES[r.tipo].rpc(r)); } catch (e) { error = e; }
+    const motivo = error ? _motivoRecusa(error) : null;
+    if (error && !motivo) return;              // ainda sem conexão
+    await _esquecerRemocao(r.chave);
+    if (motivo) _avisarRecusa(_REMOCOES[r.tipo].oque, motivo);
+  }
 }
 
 /** O Supabase pode devolver a linha direto ou dentro de um array. */
@@ -546,14 +630,19 @@ async function _rpcSalvarMusica(musica, path) {
   return supabase.rpc('salvar_musica', args);
 }
 
-/** Quando uma música temporária ganha ID definitivo, atualiza as escalas que a usavam. */
-async function _trocarMusicaNasEscalas(idTemp, idFinal) {
+/**
+ * Troca o ID de uma música nas escalas do aparelho (com o tom escolhido).
+ * @param {boolean} reenviar  as escalas ainda precisam ir ao servidor?
+ */
+async function _trocarMusicaNasEscalas(idTemp, idFinal, reenviar) {
   const todas = await listarViaCursor('escalas');
   for (const e of todas) {
     if (!(e.musicaIds ?? []).includes(idTemp)) continue;
-    const novos = e.musicaIds.map(id => (id === idTemp ? idFinal : id));
+    const novos = [...new Set(e.musicaIds.map(id => (id === idTemp ? idFinal : id)))];
+    const tons  = { ...(e.tons ?? {}) };
+    if (idTemp in tons) { tons[idFinal] ??= tons[idTemp]; delete tons[idTemp]; }
     await executar('escalas', 'readwrite', (tx) =>
-      tx.objectStore('escalas').put({ ...e, musicaIds: novos, pendenteSync: true })
+      tx.objectStore('escalas').put({ ...e, musicaIds: novos, tons, pendenteSync: reenviar || !!e.pendenteSync })
     );
   }
 }
@@ -605,23 +694,17 @@ const musicas = {
    * @param {number} id         — id local
    * @param {string} path
    * @param {number} [remotoId] — id remoto, se já sincronizada
-   * @returns {Promise<{ok: boolean}>}
+   * @returns {Promise<{ok: boolean, recusado?: boolean, erro?: string}>}
    */
   async removerRemoto(id, path, remotoId) {
+    const r = remotoId ? await _removerOuEnfileirar({ tipo: 'musica', id: Number(remotoId) }) : { ok: true };
+    if (r.recusado) return r;                  // o servidor não deixou: a música fica
+    const musica = await this.buscarPorId(id);
     await this.remover(id);
     await config.remover(_chaveMapa(id)).catch(() => {});
-    if (!remotoId || !path) return { ok: false };
-    try {
-      const { error } = await supabase.rpc('deletar_musica', {
-        musica_id_input: remotoId,
-        path_usuario:    path,
-      });
-      if (error) throw error;
-      return { ok: true };
-    } catch (e) {
-      console.warn('[DB 7° Tom] Sem conexão ao remover música remota:', e.message);
-      return { ok: false };
-    }
+    // Era a versão da igreja: as escalas voltam para a música do catálogo comum.
+    if (musica?.origemId) await _trocarMusicaNasEscalas(id, Number(musica.origemId), false);
+    return r;
   },
 
   /**
@@ -650,7 +733,8 @@ const musicas = {
       return null;
     }
 
-    const lista      = data ?? [];
+    const naFila     = await _remocoesNaFila();
+    const lista      = (data ?? []).filter(r => !naFila.has(_chaveRemocao('musica', r.id)));
     const idsRemotos = new Set(lista.map(r => Number(r.id)));
     const apagadas   = [];
     const db         = await abrirConexao();
@@ -691,6 +775,7 @@ const musicas = {
             colecao:         remota.colecao ?? local?.colecao ?? '',
             extrasPendentes: local?.extrasPendentes ?? false,
             path:         remota.path,
+            origemId:     remota.origem_id ?? null,
             remotoId:     id,
             pendenteSync: false,
             criadoEm:     remota.criado_em,
@@ -721,7 +806,8 @@ const musicas = {
    * @param {string} path
    * @param {Object|null} [mapa] — mapa de acordes (analise-audio.js). Se
    *        omitido, usa o já salvo localmente para esta música.
-   * @returns {Promise<{ ok: boolean, musica: Object }>}  (sempre objeto)
+   * @returns {Promise<{ ok: boolean, musica: Object, recusado?: boolean, erro?: string }>}
+   *          recusado = o servidor disse não; nada foi gravado no aparelho.
    */
   async salvarRemoto(musica, path, mapa) {
     const mapaFinal = mapa !== undefined
@@ -751,6 +837,8 @@ const musicas = {
         pendenteSync: false,
         colecao:      linha.colecao ?? musica.colecao ?? '',
         path:         linha.path ?? path,
+        origemId:     linha.origem_id ?? null,
+        recusa:       null,
         atualizadoEm: linha.atualizado_em,
         criadoEm:     linha.criado_em ?? musica.criadoEm,
       };
@@ -759,12 +847,13 @@ const musicas = {
         ...salva,
       });
 
-      // Registro temporário vira o definitivo: remove o antigo, leva o
-      // mapa de acordes e as referências das escalas para o ID novo.
+      // O ID muda em dois casos: a música criada offline ganha o definitivo, ou a
+      // música do catálogo comum vira a versão da igreja (aí o servidor já trocou
+      // as escalas). Remove o registro antigo e leva mapa e escalas para o ID novo.
       if (musica.id != null && Number(musica.id) !== idFinal) {
         await musicas.remover(musica.id);
         await config.remover(_chaveMapa(musica.id));
-        await _trocarMusicaNasEscalas(musica.id, idFinal);
+        await _trocarMusicaNasEscalas(Number(musica.id), idFinal, Number(musica.id) < 0);
       }
       if (mapaFinal) await config.set(_chaveMapa(idFinal), mapaFinal);
 
@@ -773,6 +862,8 @@ const musicas = {
       return { ok: true, musica: await musicas.buscarPorId(idFinal) };
 
     } catch (e) {
+      const erro = _motivoRecusa(e);
+      if (erro) return { ok: false, recusado: true, erro, musica };
       console.warn('[DB 7° Tom] Sem conexão — música salva só localmente, será sincronizada depois:', e.message);
       return salvarOffline();
     }
@@ -788,7 +879,13 @@ const musicas = {
     const todas     = await this.listarTodas();
     const pendentes = todas.filter(m => m.pendenteSync);
     for (const musica of pendentes) {
-      await this.salvarRemoto(musica, path);
+      const r = await this.salvarRemoto(musica, path);
+      // Recusada: fica no aparelho (pode ter uma cifra inteira digitada), com o
+      // motivo no cartão da música, até a pessoa corrigir. Avisa uma vez só.
+      if (r.recusado && musica.recusa !== r.erro) {
+        await _putMusica({ ...musica, recusa: r.erro });
+        _avisarRecusa(`A música "${musica.titulo}"`, r.erro);
+      }
     }
 
     const extras = (await this.listarTodas()).filter(m => m.extrasPendentes && m.remotoId != null);
@@ -824,6 +921,11 @@ async function _enviarExtras(musica, mapa) {
     if (_erroFuncaoInexistente(e)) {
       _extrasIndisponivel = true;
       console.info('[DB 7° Tom] RPC de extras ainda não instalada no Supabase — coleção e mapa ficam só neste aparelho.');
+      return;
+    }
+    if (_motivoRecusa(e)) {                    // tentar de novo não adianta
+      console.warn('[DB 7° Tom] Extras da música recusados:', e.message);
+      if (musica.extrasPendentes) await _putMusica({ ...musica, extrasPendentes: false });
       return;
     }
     console.warn('[DB 7° Tom] Extras da música não enviados (será tentado de novo):', e.message);
@@ -977,6 +1079,7 @@ const escalas = {
       return null;
     }
 
+    const naFila     = await _remocoesNaFila();
     const lista      = data ?? [];
     const limite     = _dataLimite(DIAS_RETENCAO);
     const idsRemotos = new Set(lista.map(r => Number(r.id)));
@@ -1004,7 +1107,7 @@ const escalas = {
       lista.forEach(remota => {
         if ((remota.data_iso ?? '') < limite) return;     // fora da retenção local
         const idNum       = Number(remota.id);
-        const alocsRemotas = remota.alocacoes ?? [];
+        const alocsRemotas = (remota.alocacoes ?? []).filter(a => !naFila.has(_chaveRemocao('alocacao', idNum, a.cpf)));
         const cpfsRemotos  = new Set(alocsRemotas.map(a => a.cpf));
 
         sE.get(idNum).onsuccess = (ev) => {
@@ -1066,7 +1169,8 @@ const escalas = {
    * já existiam para o ID temporário são movidas e reenviadas.
    * @param {Object} escala
    * @param {string} path
-   * @returns {Promise<{ ok: boolean, escala: Object }>}  (sempre objeto)
+   * @returns {Promise<{ ok: boolean, escala: Object, recusado?: boolean, erro?: string }>}
+   *          recusado = o servidor disse não; a escala do aparelho não muda.
    */
   async salvarRemoto(escala, path) {
     const idTemp = escala.id ?? _novoIdTemporario();
@@ -1118,6 +1222,8 @@ const escalas = {
       return { ok: true, escala: await this.buscarPorId(idFinal) };
 
     } catch (e) {
+      const erro = _motivoRecusa(e);
+      if (erro) return { ok: false, recusado: true, erro, escala: base };
       console.warn('[DB 7° Tom] Sem conexão — escala salva só localmente, será sincronizada depois:', e.message);
       return offline();
     }
@@ -1129,7 +1235,13 @@ const escalas = {
     const todas     = await listarViaCursor('escalas');
     const pendentes = todas.filter(e => e.pendenteSync);
     for (const escala of pendentes) {
-      await this.salvarRemoto(escala, path);
+      const r = await this.salvarRemoto(escala, path);
+      if (r.recusado) {
+        // Desiste do envio: a próxima leitura traz a versão que vale para todos.
+        if (escala.remotoId == null) await this.remover(escala.id);
+        else await this.salvar({ ...escala, pendenteSync: false });
+        _avisarRecusa(`A mudança na escala de ${escala.dataISO.split('-').reverse().join('/')}`, r.erro);
+      }
     }
     await alocacoes.sincronizarPendentes();
   },
@@ -1229,6 +1341,7 @@ const alocacoes = {
       await this.salvar({ ...alocacao, pendenteSync: true });
       return { ok: false };
     }
+    await _esquecerRemocao(_chaveRemocao('alocacao', Number(escalaRemotoId), alocacao.cpf));
     try {
       const { error } = await supabase.rpc('salvar_alocacao', {
         escala_id_input:    escalaRemotoId,
@@ -1240,6 +1353,8 @@ const alocacoes = {
       await this.salvar({ ...alocacao, pendenteSync: false });
       return { ok: true };
     } catch (e) {
+      const erro = _motivoRecusa(e);
+      if (erro) return { ok: false, recusado: true, erro };
       console.warn('[DB 7° Tom] Sem conexão — alocação salva só localmente:', e.message);
       await this.salvar({ ...alocacao, pendenteSync: true });
       return { ok: false };
@@ -1254,19 +1369,11 @@ const alocacoes = {
    * @returns {Promise<{ok: boolean}>}
    */
   async removerRemoto(escalaId, cpf, escalaRemotoId) {
-    await this.remover(escalaId, cpf);
-    if (!escalaRemotoId) return { ok: false };
-    try {
-      const { error } = await supabase.rpc('remover_alocacao', {
-        escala_id_input:   escalaRemotoId,
-        usuario_cpf_input: cpf,
-      });
-      if (error) throw error;
-      return { ok: true };
-    } catch (e) {
-      console.warn('[DB 7° Tom] Sem conexão ao remover alocação remota:', e.message);
-      return { ok: false };
-    }
+    const r = escalaRemotoId
+      ? await _removerOuEnfileirar({ tipo: 'alocacao', id: Number(escalaRemotoId), cpf })
+      : { ok: true };                          // a escala ainda nem foi ao servidor
+    if (!r.recusado) await this.remover(escalaId, cpf);
+    return r;
   },
 
   /** Reenvia alocações gravadas offline cuja escala já tem ID no servidor. */
@@ -1274,7 +1381,12 @@ const alocacoes = {
     const todas = await listarViaCursor('alocacoes');
     for (const a of todas.filter(x => x.pendenteSync)) {
       const escala = await escalas.buscarPorId(a.escalaId);
-      if (escala?.remotoId) await this.salvarRemoto(a, escala.remotoId);
+      if (!escala?.remotoId) continue;
+      const r = await this.salvarRemoto(a, escala.remotoId);
+      if (r.recusado) {
+        await this.remover(a.escalaId, a.cpf);
+        _avisarRecusa('A entrada de uma pessoa na escala', r.erro);
+      }
     }
   },
 };
@@ -1348,6 +1460,7 @@ const eventos = {
       return null;
     }
 
+    const naFila     = await _remocoesNaFila();
     const lista      = data ?? [];
     const limite     = _dataLimite(DIAS_RETENCAO);
     const idsRemotos = new Set(lista.map(r => Number(r.id)));
@@ -1375,7 +1488,7 @@ const eventos = {
       lista.forEach(remoto => {
         if ((remoto.data_iso ?? '') < limite) return;     // fora da retenção local
         const idNum         = Number(remoto.id);
-        const respsRemotas  = remoto.respostas ?? [];
+        const respsRemotas  = (remoto.respostas ?? []).filter(r => !naFila.has(_chaveRemocao('resposta', idNum, r.cpf)));
         const cpfsRemotos   = new Set(respsRemotas.map(r => r.cpf));
 
         sE.get(idNum).onsuccess = (ev) => {
@@ -1392,7 +1505,7 @@ const eventos = {
             local:        remoto.local ?? '',
             descricao:    remoto.descricao ?? '',
             criadorCPF:   remoto.criador_cpf,
-            aberto:       remoto.aberto,
+            aberto:       remoto.aberto && !naFila.has(_chaveRemocao('encerrar', idNum)),
             path:         remoto.path,
             pendenteSync: false,
             criadoEm:     remoto.criado_em,
@@ -1435,7 +1548,8 @@ const eventos = {
    * reenviadas com o ID definitivo.
    * @param {Object} evento
    * @param {string} path
-   * @returns {Promise<{ ok: boolean, evento: Object }>}  (sempre objeto)
+   * @returns {Promise<{ ok: boolean, evento: Object, recusado?: boolean, erro?: string }>}
+   *          recusado = o servidor disse não; nada foi gravado no aparelho.
    */
   async salvarRemoto(evento, path) {
     const idTemp = evento.id ?? _novoIdTemporario();
@@ -1466,6 +1580,7 @@ const eventos = {
 
       const idFinal = Number(linha.id);
       await this.salvar({ ...base, id: idFinal, remotoId: idFinal, pendenteSync: false, path });
+      if (base.aberto === false) await _removerOuEnfileirar({ tipo: 'encerrar', id: idFinal });
 
       if (idTemp !== idFinal) {
         const filhas = await listarViaCursor('respostas', 'por_evento', IDBKeyRange.only(idTemp));
@@ -1478,6 +1593,8 @@ const eventos = {
       return { ok: true, evento: await this.buscarPorId(idFinal) };
 
     } catch (e) {
+      const erro = _motivoRecusa(e);
+      if (erro) return { ok: false, recusado: true, erro, evento: base };
       console.warn('[DB 7° Tom] Sem conexão — evento salvo só localmente:', e.message);
       return offline();
     }
@@ -1490,18 +1607,13 @@ const eventos = {
    * @returns {Promise<{ok: boolean}>}
    */
   async encerrarRemoto(evento) {
-    await this.salvar({ ...evento, aberto: false });
-    if (!evento.remotoId) return { ok: false };
-    try {
-      const { error } = await supabase.rpc('encerrar_evento', {
-        evento_id_input: evento.remotoId,
-      });
-      if (error) throw error;
-      return { ok: true };
-    } catch (e) {
-      console.warn('[DB 7° Tom] Sem conexão ao encerrar evento remoto:', e.message);
+    if (!evento.remotoId) {                    // ainda não enviado: salvarRemoto encerra ao enviar
+      await this.salvar({ ...evento, aberto: false });
       return { ok: false };
     }
+    const r = await _removerOuEnfileirar({ tipo: 'encerrar', id: Number(evento.remotoId) });
+    if (!r.recusado) await this.salvar({ ...evento, aberto: false });
+    return r;
   },
 
   /** Reenvia eventos pendentes e, em seguida, as respostas pendentes. */
@@ -1510,7 +1622,11 @@ const eventos = {
     const todos     = await listarViaCursor('eventos');
     const pendentes = todos.filter(e => e.pendenteSync);
     for (const evento of pendentes) {
-      await this.salvarRemoto(evento, path);
+      const r = await this.salvarRemoto(evento, path);
+      if (r.recusado) {
+        await this.remover(evento.id);
+        _avisarRecusa(`A criação de "${evento.titulo}"`, r.erro);
+      }
     }
     await respostas.sincronizarPendentes();
   },
@@ -1554,6 +1670,7 @@ const respostas = {
       await this.salvar({ ...resposta, pendenteSync: true });
       return { ok: false };
     }
+    await _esquecerRemocao(_chaveRemocao('resposta', Number(eventoRemotoId), resposta.cpf));
     try {
       const { error } = await supabase.rpc('salvar_resposta', {
         evento_id_input:   eventoRemotoId,
@@ -1565,6 +1682,8 @@ const respostas = {
       await this.salvar({ ...resposta, pendenteSync: false });
       return { ok: true };
     } catch (e) {
+      const erro = _motivoRecusa(e);
+      if (erro) return { ok: false, recusado: true, erro };
       console.warn('[DB 7° Tom] Sem conexão — resposta salva só localmente:', e.message);
       await this.salvar({ ...resposta, pendenteSync: true });
       return { ok: false };
@@ -1579,19 +1698,11 @@ const respostas = {
    * @returns {Promise<{ok: boolean}>}
    */
   async removerRemoto(eventoId, cpf, eventoRemotoId) {
-    await this.remover(eventoId, cpf);
-    if (!eventoRemotoId) return { ok: false };
-    try {
-      const { error } = await supabase.rpc('remover_resposta', {
-        evento_id_input:   eventoRemotoId,
-        usuario_cpf_input: cpf,
-      });
-      if (error) throw error;
-      return { ok: true };
-    } catch (e) {
-      console.warn('[DB 7° Tom] Sem conexão ao remover resposta remota:', e.message);
-      return { ok: false };
-    }
+    const r = eventoRemotoId
+      ? await _removerOuEnfileirar({ tipo: 'resposta', id: Number(eventoRemotoId), cpf })
+      : { ok: true };
+    if (!r.recusado) await this.remover(eventoId, cpf);
+    return r;
   },
 
   /** Reenvia respostas gravadas offline cujo evento já tem ID no servidor. */
@@ -1599,7 +1710,12 @@ const respostas = {
     const todas = await listarViaCursor('respostas');
     for (const r of todas.filter(x => x.pendenteSync)) {
       const evento = await eventos.buscarPorId(r.eventoId);
-      if (evento?.remotoId) await this.salvarRemoto(r, evento.remotoId);
+      if (!evento?.remotoId) continue;
+      const envio = await this.salvarRemoto(r, evento.remotoId);
+      if (envio.recusado) {
+        await this.remover(r.eventoId, r.cpf);
+        _avisarRecusa(`Sua resposta para "${evento.titulo}"`, envio.erro);
+      }
     }
   },
 };
@@ -1646,6 +1762,7 @@ function sincronizarTudo(path) {
     const passo = async (nome, fn) => {
       try { await fn(); } catch (e) { console.warn(`[DB 7° Tom] Sincronização (${nome}) falhou:`, e?.message ?? e); }
     };
+    await passo('remoções pendentes', () => _enviarRemocoes());
     await passo('músicas pendentes',  () => musicas.sincronizarPendentes(path));
     await passo('escalas pendentes',  () => escalas.sincronizarPendentes(path));
     await passo('eventos pendentes',  () => eventos.sincronizarPendentes(path));

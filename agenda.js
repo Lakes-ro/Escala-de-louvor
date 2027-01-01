@@ -415,6 +415,7 @@ async function criarEventoDinamico(dados, path) {
   // Grava no servidor (para a equipe ver); sem internet fica pendente
   // no aparelho e é reenviado por DB.sincronizarTudo.
   const resultado = await DB.eventos.salvarRemoto({ ...dados, aberto: true }, path);
+  if (resultado.recusado) return resultado;
   const id = resultado.evento?.id;
 
   // Notifica outros módulos sobre o novo evento
@@ -439,6 +440,7 @@ async function criarEventoDinamico(dados, path) {
  */
 async function responderEvento(dados, eventoRemotoId) {
   const resultado = await DB.respostas.salvarRemoto(dados, eventoRemotoId);
+  if (resultado.recusado) return resultado;
 
   document.dispatchEvent(new CustomEvent('7tom:resposta-salva', {
     detail:  dados,

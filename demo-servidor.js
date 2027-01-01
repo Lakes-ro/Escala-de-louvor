@@ -336,6 +336,6 @@ export function rpc(nome, args = {}) {
     gravar();
     return { data, error: null };
   } catch (e) {
-    return { data: null, error: { message: e.message } };
+    return { data: null, error: { message: e.message, code: 'P0001' } };
   }
 }
