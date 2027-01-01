@@ -361,7 +361,7 @@ function _abrirEditorAcordes(tela, musica, mapa) {
         acordes_editados: (mapa.revisao?.acordes_editados ?? 0) + editados,
       };
       await DB.config.set(`mapa-acordes:${musica.id}`, mapa);
-      await _salvarCifra(musica, cifra);
+      if (!await _salvarCifra(musica, cifra)) { ev.target.disabled = false; return; }
       fechar();
     } catch (e) {
       console.error('[TelaCifra] Erro ao salvar revisão:', e);
