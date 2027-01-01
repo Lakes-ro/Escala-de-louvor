@@ -28,6 +28,7 @@ import { Cifras } from './cifras.js';
 import { esc, urlSegura } from './seguranca.js';
 import { EH_IOS } from './aparelho.js';
 import { htmlLinksMusica } from './links-musica.js';
+import { usoDasMusicas, textoUso } from './uso-musica.js';
 // analise-audio.js é opcional: se o arquivo não estiver publicado, o resto da tela funciona normalmente.
 let AnaliseAudio = null;
 const _carregarAnalise = import('./analise-audio.js')
@@ -168,6 +169,14 @@ function htmlControles(musica, tomAtual) {
   `;
 }
 
+
+/** Último uso da música, só para quem monta ou ajusta o repertório. */
+async function _htmlUso(musica) {
+  if (!Auth.podeGerenciar() && !Auth.ehLiderBanda()) return '';
+  const uso = await usoDasMusicas().catch(() => null);
+  if (!uso) return '';
+  return `<p class="musica-uso">${esc(textoUso(uso, musica) || 'Não aparece nos cultos dos últimos 6 meses.')}</p>`;
+}
 
 /* ═══════════════════════════════════════════════════════════════════
    ■ CIFRA EXTRAÍDA DE ÁUDIO — FAIXA INFORMATIVA E EDIÇÃO
@@ -409,6 +418,7 @@ async function renderizar(params = {}) {
     // Vindo de uma escala, a cifra abre no tom escolhido para aquele culto.
     const tomEscala   = Cifras.TONS_DISPONIVEIS.includes(params.tom) ? params.tom : '';
     const tomExibir   = tomEscala || tomInicial;
+    const usoHtml     = await _htmlUso(musica);
 
     tela.innerHTML = `
       <div class="cifra-tela-inner">
@@ -434,6 +444,8 @@ async function renderizar(params = {}) {
             </button>
           ` : ''}
         </div>
+
+        ${usoHtml}
 
         <!-- Aqui os dois aparecem sempre: a tela serve a quem toca e a quem canta -->
         ${htmlLinksMusica(musica, ['tocar', 'cantar'], { completo: true })}

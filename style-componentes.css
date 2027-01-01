@@ -1005,6 +1005,18 @@
   transition: color var(--transicao-media);
 }
 
+/* Quando a música foi usada (uso-musica.js) */
+.musica-uso {
+  font-size: var(--texto-xs);
+  color: var(--cor-texto-secundario);
+}
+
+.musica-uso-dica { margin: var(--esp-2) 0; }
+
+@media print {
+  .musica-uso { display: none !important; }
+}
+
 .musica-card-tags {
   display: flex;
   flex-wrap: wrap;
