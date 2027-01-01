@@ -123,9 +123,12 @@ function _podeGerenciarMembro(m) {
   return PAPEIS_BASE.has(m.papel ?? m.funcao_id);
 }
 
-/** Igrejas já usadas pela equipe, para escolher no campo Igreja. */
+/**
+ * Igrejas já usadas pela equipe, para escolher no campo Igreja. O
+ * administrador é o suporte, não é de igreja nenhuma: o local dele não conta.
+ */
 function _igrejasConhecidas() {
-  return [...new Set(_estado.membros.map(m => m.path).filter(Boolean))].sort();
+  return [...new Set(_estado.membros.filter(m => (m.papel ?? m.funcao_id) !== 'root').map(m => m.path).filter(Boolean))].sort();
 }
 
 function aplicarFiltros() {
