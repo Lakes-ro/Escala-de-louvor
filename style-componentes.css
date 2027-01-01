@@ -2607,6 +2607,10 @@ input::-webkit-date-and-time-value {
 
 .instalar-aviso[hidden] { display: none; }
 
+.faixa-conexao .btn-acao-pequeno { flex-shrink: 0; }
+
+.musica-recusa { white-space: normal; text-align: left; }
+
 .instalar-aviso-texto {
   flex: 1;
   min-width: 0;

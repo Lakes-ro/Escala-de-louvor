@@ -24,7 +24,8 @@ import { Router } from './router.js';
 import { esc } from './seguranca.js';
 import { nomeIgreja } from './igreja.js';
 import { PARTES } from './falhas.js';
-import { carregarPainelGestao, resolverFalhas } from './db-supabase.js';
+import { carregarPainelGestao } from './db-supabase.js';
+import { DB } from './db.js';
 import { abrirCopiaSeguranca } from './copia-seguranca.js';
 
 const DIA_MS = 86400000;
@@ -38,6 +39,7 @@ const ENTRADA = Object.freeze({
 });
 
 let _dados = null;
+let _salvoEm = null;   // preenchido quando o painel veio da cópia guardada no aparelho
 const _abertas = new Set();   // partes do sistema que estão abertas na tela
 
 /* ─── Utilitários ────────────────────────────────────────────────── */
@@ -206,12 +208,14 @@ function htmlFerramentas(d) {
 function desenhar(tela) {
   const d = _dados;
   const total = d.conflitos.duplas.length + d.conflitos.naoPodem.length + d.conflitos.desativados.length;
-  const hora = new Date(d.servidorEm).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  const em   = new Date(d.servidorEm);
+  const hora = em.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  const quandoFoi = _salvoEm ? `guardado em ${em.toLocaleDateString('pt-BR')} às ${hora}` : `atualizado às ${hora}`;
   tela.innerHTML = `
     <div class="inner-page gestao">
       <header class="gestao-topo">
         <div><h1 id="titulo-dashboard" class="gestao-titulo">Painel de gestão</h1>
-          <p class="campo-dica">Todas as igrejas · atualizado às ${hora}</p></div>
+          <p class="campo-dica">Todas as igrejas · ${quandoFoi}</p></div>
         <button class="btn-acao-pequeno" type="button" id="gestao-atualizar">Atualizar</button>
       </header>
       ${htmlResumo(d, total)}
@@ -258,8 +262,8 @@ function vincular(tela) {
   tela.querySelectorAll('[data-resolver]').forEach(b => b.addEventListener('click', async () => {
     const f = falhaDe(b.dataset.resolver);
     b.disabled = true;
-    const r = await resolverFalhas(f.ids);
-    if (r.error) { b.disabled = false; aviso('Não foi possível marcar agora. Tente de novo.', 'erro'); return; }
+    const r = await DB.falhas.resolver(f.ids);
+    if (r.recusado) { b.disabled = false; aviso(r.erro, 'erro'); return; }
     _dados.falhas = _dados.falhas.filter(x => x !== f);
     const rolagem = tela.scrollTop;
     desenhar(tela);
@@ -286,7 +290,7 @@ export async function renderizar(tela, { silencioso = false } = {}) {
       <div class="dash-skeleton dash-skeleton-saudacao"></div>
       <div class="dash-skeleton dash-skeleton-card"></div>
       <div class="dash-skeleton dash-skeleton-lista"></div></div>`;
-  const { data, error } = await carregarPainelGestao();
+  const { data, error, salvoEm } = await DB.comCopia('gestao', carregarPainelGestao);
   // Enquanto buscava, a pessoa pode ter aberto uma janela (ex.: cópia de segurança): não apaga.
   if (silencioso && _dados && tela.querySelector('.modal-overlay')) return;
   if (error) {
@@ -306,6 +310,7 @@ export async function renderizar(tela, { silencioso = false } = {}) {
   }
   const rolagem = tela.scrollTop;
   _dados = data;
+  _salvoEm = salvoEm ?? null;
   desenhar(tela);
   if (silencioso) tela.scrollTop = rolagem;
 }

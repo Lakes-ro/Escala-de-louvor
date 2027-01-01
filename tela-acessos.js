@@ -26,6 +26,7 @@
 
 import { nomeIgreja as formatarPath } from './igreja.js';
 import { Auth }   from './auth.js';
+import { DB }     from './db.js';
 import { Router } from './router.js';
 import { carregarAcessos, redefinirSenhaMembro, encerrarSessoesMembro, definirAtivoMembro, excluirMembro } from './db-supabase.js';
 
@@ -431,7 +432,7 @@ async function renderizar() {
     <div class="dash-skeleton" style="height:320px"></div>
   </div>`;
 
-  const r = await carregarAcessos(300);
+  const r = await DB.comCopia('acessos', () => carregarAcessos(300));
 
   if (r.error) {
     const msg = /api_acessos|function|404|PGRST202/i.test(r.error.message ?? '') ? 'O banco de dados ainda não tem o registro de acessos ativado.'
@@ -460,6 +461,7 @@ async function renderizar() {
     <div class="inner-page acessos-inner">
       ${htmlNavEquipe('acessos')}
       <p class="campo-dica acessos-regra">${regraCascata}</p>
+      ${r.salvoEm ? `<p class="campo-dica" role="status">Sem internet: mostrando o que foi guardado em ${new Date(r.salvoEm).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}. Para mudar contas e senhas é preciso conexão.</p>` : ''}
 
       ${htmlFiltroIgreja()}
       <div id="acessos-resumo">${htmlResumo(membrosFiltrados())}</div>
@@ -627,7 +629,7 @@ function abrirModalAcao(tela, tipo, membro) {
     const r = await cfg.executar(membro, senha);
     const msg = erroDe(r);
     if (msg) {
-      erro.textContent = /fetch|network/i.test(msg) ? 'Sem conexão. Tente de novo.' : msg;
+      erro.textContent = /fetch|network/i.test(msg) ? 'Sem internet. Isto precisa de conexão, porque sua senha é conferida no servidor.' : msg;
       erro.hidden = false;
       btn.disabled = false; btn.textContent = cfg.botao;
       return;

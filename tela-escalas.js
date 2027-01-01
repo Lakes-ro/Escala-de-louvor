@@ -521,7 +521,7 @@ function _abrirModalAgenda(tela) {
     if (!r.ok) { erro.textContent = r.erro; erro.hidden = false; return; }
     await Agenda.carregarAgenda();
     fechar();
-    window.__7tomToast?.exibir('Agenda da igreja salva.', 'sucesso');
+    window.__7tomToast?.exibir(r.pendente ? 'Agenda salva neste aparelho. A equipe recebe quando a internet voltar.' : 'Agenda da igreja salva.', r.pendente ? 'aviso' : 'sucesso');
     renderizar();
   });
 }

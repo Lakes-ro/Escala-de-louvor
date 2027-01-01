@@ -275,7 +275,7 @@ function _vincularIndisponibilidade(tela, cpf) {
     const r = await DB.indisponiveis.definir(cpf, data, true, motivo);
     if (btn) btn.disabled = false;
     if (!r.ok) { mostrarErro(r.erro); return; }
-    window.__7tomToast?.exibir('Data marcada. Obrigado por avisar!', 'sucesso');
+    window.__7tomToast?.exibir(r.pendente ? 'Data marcada. A equipe fica sabendo quando a internet voltar.' : 'Data marcada. Obrigado por avisar!', r.pendente ? 'aviso' : 'sucesso');
     renderizar();
   });
 
@@ -338,7 +338,7 @@ function htmlFormEdicao(usuario) {
   `;
 }
 
-function htmlConfirmacaoSaida() {
+function htmlConfirmacaoSaida(pendentes) {
   return `
     <div class="modal-overlay" id="modal-sair" role="dialog"
       aria-modal="true" aria-labelledby="modal-sair-titulo">
@@ -347,8 +347,9 @@ function htmlConfirmacaoSaida() {
           <h2 id="modal-sair-titulo">Sair do 7° Tom?</h2>
         </div>
         <p style="font-size:var(--texto-sm);color:var(--cor-texto-secundario);margin-bottom:var(--esp-4)">
-          Sua sessão será encerrada. Para voltar, basta inserir seu CPF novamente.
+          Sua sessão será encerrada. Para voltar, entre com seu CPF e senha. Entrar precisa de internet.
         </p>
+        ${pendentes ? `<p class="campo-erro" role="alert">${pendentes === 1 ? 'Uma mudança sua ainda não foi enviada e será perdida' : `${pendentes} mudanças suas ainda não foram enviadas e serão perdidas`} se você sair agora. Conecte-se à internet antes.</p>` : ''}
         <div class="modal-rodape">
           <button type="button" class="btn-secundario" id="btn-cancelar-sair">
             Cancelar
@@ -553,6 +554,7 @@ function _abrirModalEdicao(tela, usuario) {
         return;
       }
       await DB.usuarios.salvar({ ...usuario, nome, instrumentos });
+      if (r.pendente) window.__7tomToast?.exibir('Salvo neste aparelho. Será enviado quando a internet voltar.', 'aviso');
       if (btn) {
         btn.innerHTML = `${IC.check} Salvo!`;
         btn.style.background = 'var(--cor-sucesso-bg)';
@@ -568,9 +570,10 @@ function _abrirModalEdicao(tela, usuario) {
   requestAnimationFrame(() => form?.querySelector('#fp-nome')?.focus());
 }
 
-function _abrirConfirmacaoSaida(tela) {
+async function _abrirConfirmacaoSaida(tela) {
+  const pendentes = await DB.contarPendentes().catch(() => 0);
   document.getElementById('modal-sair')?.remove();
-  tela.insertAdjacentHTML('beforeend', htmlConfirmacaoSaida());
+  tela.insertAdjacentHTML('beforeend', htmlConfirmacaoSaida(pendentes));
 
   const modal  = document.getElementById('modal-sair');
   const fechar = () => modal.remove();

@@ -573,7 +573,8 @@ function htmlCardMusica(musica) {
     musica.colecao  ? `<span class="musica-tag">${esc(musica.colecao)}</span>` : '',
     musica.origemId ? '<span class="musica-tag">Versão da sua igreja</span>' : '',
     musica.pendenteSync && musica.recusa
-      ? `<span class="badge badge-indisponivel">Não enviada: ${esc(musica.recusa)}</span>` : '',
+      ? `<span class="badge badge-indisponivel musica-recusa">Não enviada: ${esc(musica.recusa)}</span>
+         ${musica.remotoId != null ? `<button class="btn-acao-pequeno btn-usar-equipe" type="button" data-id="${musica.id}">Usar a da equipe</button>` : ''}` : '',
   ].join('');
   const colecaoTag = tags ? `<div class="musica-card-tags">${tags}</div>` : '';
 
@@ -823,13 +824,11 @@ async function renderizar() {
 
   try {
     // Sincronização do catálogo compartilhado — melhor esforço.
-    // Offline: sincronizarDeRemoto/sincronizarPendentes retornam
-    // silenciosamente (sem lançar erro) e seguimos com o cache
-    // local existente, sem travar a tela nem assustar o usuário
-    // com um erro — ficar offline é o modo normal deste app.
+    // Sem internet volta na hora; com internet lenta espera pouco. Nos
+    // dois casos seguimos com o que está no aparelho, sem travar a tela:
+    // ficar offline é o modo normal deste app.
     if (sessao?.path) {
-      await DB.musicas.sincronizarDeRemoto(sessao.path);
-      await DB.musicas.sincronizarPendentes(sessao.path);
+      await DB.esperarPouco(DB.enviarPendentes(sessao.path).then(() => DB.musicas.sincronizarDeRemoto(sessao.path)));
     }
 
     const totalGeral = (await DB.musicas.listarTodas()).length;
@@ -951,6 +950,16 @@ function _vincularListaEventos(container) {
     btn.addEventListener('click', async () => {
       const musica = await DB.musicas.buscarPorId(Number(btn.dataset.id));
       if (musica) _abrirModalExcluirMusica(document.getElementById(ID_TELA), musica);
+    });
+  });
+
+  // Duas pessoas mudaram a mesma música: fica com a versão da equipe.
+  container.querySelectorAll('.btn-usar-equipe').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      btn.disabled = true;
+      const ok = await DB.musicas.descartarMinha(Number(btn.dataset.id), Auth.usuario?.path);
+      window.__7tomToast?.exibir(ok ? 'Agora vale a versão da equipe.' : 'Sem internet. Para trazer a versão da equipe é preciso conexão.', ok ? 'sucesso' : 'aviso');
+      if (ok) _atualizarLista(document.getElementById('input-busca-musica')?.value.trim() ?? ''); else btn.disabled = false;
     });
   });
 }

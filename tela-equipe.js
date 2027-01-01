@@ -41,7 +41,7 @@ import { Router } from './router.js';
 import { DB }     from './db.js';
 import { htmlNavEquipe, vincularNavEquipe } from './tela-acessos.js';
 import { esc } from './seguranca.js';
-import { redefinirSenhaMembro } from './db-supabase.js';
+import { redefinirSenhaMembro, redeOk } from './db-supabase.js';
 import { nomeIgreja, htmlCampoIgreja, vincularCampoIgreja } from './igreja.js';
 
 const ID_TELA = 'tela-equipe';
@@ -533,7 +533,7 @@ async function renderizar() {
   try {
     const sessao = Auth.usuario;
     if (sessao?.path) {
-      await DB.usuarios.sincronizarDeRemoto(sessao.path);
+      await DB.esperarPouco(DB.usuarios.sincronizarDeRemoto(sessao.path));
     }
 
     _estado.membros = await DB.usuarios.listarTodos();
@@ -620,6 +620,7 @@ function _vincularListaEventos(container) {
 function _abrirModal(tela, membro) {
   document.getElementById('modal-membro')?.remove();
   tela.insertAdjacentHTML('beforeend', htmlFormMembro(membro));
+  if (!redeOk()) window.__7tomToast?.exibir('Você está sem internet. Cadastrar e editar pessoas precisa de conexão, porque sua senha é conferida no servidor.', 'aviso');
 
   const modal = document.getElementById('modal-membro');
   const form  = document.getElementById('form-membro');

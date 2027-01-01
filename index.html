@@ -21,14 +21,6 @@
   <link rel="icon" href="icon-192.png" type="image/png" />
   <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png" />
 
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <!-- media="print" + onload: a fonte não segura o primeiro desenho da página -->
-  <link
-    href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@700;900&family=Inter:wght@400;500;600&display=swap"
-    rel="stylesheet" media="print" onload="this.media='all'"
-  />
-
   <!-- Baixa ao mesmo tempo os módulos da primeira tela (senão um só descobre o outro depois de chegar) -->
   <link rel="modulepreload" href="app.js" />
   <link rel="modulepreload" href="auth.js" />
@@ -40,9 +32,13 @@
   <link rel="modulepreload" href="seguranca.js" />
   <link rel="modulepreload" href="demo-modo.js" />
   <link rel="modulepreload" href="tela-dashboard.js" />
-  <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/+esm" crossorigin />
+  <link rel="modulepreload" href="supabase-lib.js" />
+  <link rel="modulepreload" href="juntar.js" />
 
   <style>
+    /* Fontes guardadas no próprio app: as letras são as mesmas sem internet. */
+    @font-face { font-family: 'Inter'; font-weight: 400 700; font-display: swap; src: url('fonte-inter.woff2') format('woff2'); }
+    @font-face { font-family: 'Playfair Display'; font-weight: 700 900; font-display: swap; src: url('fonte-playfair.woff2') format('woff2'); }
     /* Tela de abertura. Fica aqui, e não no style.css, para aparecer antes de qualquer arquivo chegar. */
     html.abrindo body > *:not(#abertura) { visibility: hidden !important; }
     /* O CSS chega depois do primeiro desenho: sem isto as cores entrariam com transição. */

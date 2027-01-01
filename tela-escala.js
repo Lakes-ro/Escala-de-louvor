@@ -697,7 +697,7 @@ async function _abrirModalAlocar(tela, escalaId) {
   try {
     const sessao = Auth.usuario;
     if (sessao?.path) {
-      await DB.usuarios.sincronizarDeRemoto(sessao.path);
+      await DB.esperarPouco(DB.usuarios.sincronizarDeRemoto(sessao.path));
     }
 
     [alocacoesAtuais, todosUsuarios] = await Promise.all([
@@ -837,13 +837,14 @@ async function _indisponiveisNaData(dataISO) {
   return new Map(lista.filter(i => i.dataISO === dataISO).map(i => [i.cpf, i.motivo || '']));
 }
 
-async function renderizar(params = {}) {
+async function renderizar(params = {}, { silencioso = false } = {}) {
   const tela = document.getElementById(ID_TELA);
   if (!tela) return;
 
   const escalaId = params.id ? Number(params.id) : null;
 
-  tela.innerHTML = `
+  // Com dados novos do servidor, o conteúdo atual fica até o novo estar pronto.
+  if (!silencioso) tela.innerHTML = `
     <div class="inner-page">
       <div class="dash-skeleton" style="height:80px;border-radius:var(--raio-lg)"></div>
       <div class="dash-skeleton" style="height:200px;border-radius:var(--raio-lg)"></div>
@@ -854,8 +855,8 @@ async function renderizar(params = {}) {
     if (!escalaId) throw new Error('ID de escala não fornecido.');
 
     const sessao = Auth.usuario;
-    if (sessao?.path) {
-      await DB.escalas.sincronizarDeRemoto(sessao.path);
+    if (sessao?.path && !silencioso) {
+      await DB.esperarPouco(DB.escalas.sincronizarDeRemoto(sessao.path));
     }
 
     const [escala, alocacoesRaw] = await Promise.all([
@@ -863,7 +864,7 @@ async function renderizar(params = {}) {
       DB.alocacoes.buscarPorEscala(escalaId),
     ]);
 
-    if (!escala) throw new Error('Escala não encontrada.');
+    if (!escala) throw new Error(ESCALA_SUMIU);
 
     const [musicas, usuarios] = await Promise.all([
       Promise.all((escala.musicaIds ?? []).map(id => DB.musicas.buscarPorId(id))),
@@ -911,11 +912,16 @@ async function renderizar(params = {}) {
       })}
     `;
 
+    // Enquanto buscava, a pessoa pode ter começado a escrever ou aberto uma janela: não apaga.
+    if (silencioso && _ocupada(tela)) return;
+    const rolagem = tela.scrollTop;
     tela.innerHTML = html;
+    if (silencioso) tela.scrollTop = rolagem;
     _vincularEventos(tela, escala);
 
   } catch (erro) {
-    console.error('[TelaEscala 7° Tom]', erro);
+    if (erro.message === ESCALA_SUMIU) console.warn('[TelaEscala 7° Tom]', erro.message);
+    else console.error('[TelaEscala 7° Tom]', erro);
     tela.innerHTML = `
       <div class="inner-page">
         <button class="btn-link" id="btn-voltar-erro" type="button">
@@ -926,6 +932,15 @@ async function renderizar(params = {}) {
     document.getElementById('btn-voltar-erro')
       ?.addEventListener('click', () => Router.voltar(), { once: true });
   }
+}
+
+const ESCALA_SUMIU = 'Esta escala não existe mais. Ela pode ter sido excluída por outra pessoa.';
+
+/** Há algo que um redesenho faria a pessoa perder? */
+function _ocupada(tela) {
+  const obs = tela.querySelector('#campo-observacoes');
+  return !!document.querySelector('.modal-overlay') || tela.contains(document.activeElement) && /^(TEXTAREA|SELECT|INPUT)$/.test(document.activeElement.tagName)
+    || (!!obs && obs.value !== obs.defaultValue);
 }
 
 function _vincularEventos(tela, escala) {
@@ -949,7 +964,8 @@ function _vincularEventos(tela, escala) {
         sel.value = atual?.tons?.[sel.dataset.musicaId] ?? '';
         return;
       }
-      window.__7tomToast?.exibir(sel.value ? `Tom desta escala: ${sel.value}.` : 'Voltou ao tom da música.', 'sucesso');
+      window.__7tomToast?.exibir((sel.value ? `Tom desta escala: ${sel.value}.` : 'Voltou ao tom da música.')
+        + (r.pendente ? ' Será enviado quando a internet voltar.' : ''), r.pendente ? 'aviso' : 'sucesso');
       renderizar({ id: String(escala.id) });
     });
   });
@@ -1081,14 +1097,14 @@ function _abrirModalExcluirEscala(tela, escala) {
     btn.disabled = true; btn.textContent = 'Excluindo…';
     const atual = await DB.escalas.buscarPorId(escala.id);
     const r = await DB.escalas.removerRemoto(escala.id, Auth.usuario?.path, atual?.remotoId);
-    if (!r.ok) {
+    if (r.recusado) {
       btn.disabled = false; btn.textContent = 'Excluir';
-      erro.textContent = r.erro ?? 'Sem conexão. Para excluir é preciso internet.';
+      erro.textContent = r.erro;
       erro.hidden = false;
       return;
     }
     fechar();
-    window.__7tomToast?.exibir('Escala excluída.', 'sucesso');
+    window.__7tomToast?.exibir(r.ok ? 'Escala excluída.' : 'Escala excluída neste aparelho. A equipe deixa de vê-la quando a internet voltar.', r.ok ? 'sucesso' : 'aviso');
     Router.navegar('escalas', {}, true);
   });
 }
@@ -1104,6 +1120,11 @@ function init() {
   garantirTelaNoDom();
   document.addEventListener('7tom:rota-entrada', (ev) => {
     if (ev.detail.rota === 'escala') renderizar(ev.detail.params);
+  });
+  // Dados novos do servidor: redesenha se a tela estiver aberta e ninguém estiver mexendo nela.
+  document.addEventListener('7tom:dados-atualizados', () => {
+    const tela = document.getElementById(ID_TELA);
+    if (Router.rotaAtual === 'escala' && tela && !_ocupada(tela)) renderizar(Router.parametros, { silencioso: true });
   });
 }
 

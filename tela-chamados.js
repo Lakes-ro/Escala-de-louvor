@@ -14,7 +14,8 @@
  *    os líderes veem só "Suporte".
  *  • Cada chamado chega ao administrador com a ficha de quem abriu, tirada
  *    do cadastro pelo banco (CPF mascarado). Os líderes não recebem a ficha.
- *  Dados: funções api_chamados / api_chamado_* do banco (precisa de internet).
+ *  Dados: DB.chamados (funções api_chamado* do banco). Sem internet mostra a
+ *  última cópia, e o que for escrito fica guardado para enviar depois.
  * ═══════════════════════════════════════════════════════════════════
  */
 
@@ -24,7 +25,7 @@ import { nomeIgreja as formatarPath } from './igreja.js';
 import { Auth }   from './auth.js';
 import { Router } from './router.js';
 import { htmlNavEquipe, vincularNavEquipe } from './tela-acessos.js';
-import { listarChamados, abrirChamado, responderChamado, mudarStatusChamado } from './db-supabase.js';
+import { DB } from './db.js';
 
 const ID_TELA = 'tela-chamados';
 
@@ -71,9 +72,13 @@ function quando(iso) {
          d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
 }
 
+/** O número só existe depois que o chamado chega ao banco. */
+const numero = (c) => (c.naoEnviado ? '' : `#${c.id} · `);
+
 const badgeStatus = (s) => `<span class="badge ${STATUS[s]?.cls ?? ''}">${STATUS[s]?.rotulo ?? esc(s)}</span>`;
 
 function erroDe(r) {
+  if (r?.recusado) return r.erro;
   if (r?.error) {
     const m = r.error.message ?? '';
     return /fetch|network/i.test(m) ? 'Sem conexão. Tente de novo.' : m;
@@ -112,8 +117,8 @@ function htmlItem(c) {
     <li>
       <button class="chamado-item" type="button" data-chamado="${c.id}">
         <span class="chamado-item-topo">
-          <strong class="chamado-item-assunto">#${c.id} · ${esc(c.assunto)}</strong>
-          ${badgeStatus(c.status)}
+          <strong class="chamado-item-assunto">${numero(c)}${esc(c.assunto)}</strong>
+          ${c.naoEnviado ? '<span class="badge acessos-badge-aviso">Esperando a internet</span>' : badgeStatus(c.status)}
         </span>
         <span class="chamado-item-meta">${quem}</span>
         <span class="chamado-item-meta">
@@ -153,7 +158,7 @@ function atualizarLista() {
    ■ RENDERIZAÇÃO
 ═══════════════════════════════════════════════════════════════════ */
 async function carregar() {
-  const r = await listarChamados();
+  const r = await DB.chamados.listar(ehRoot() ? 'Suporte' : Auth.usuario?.nome ?? '');
   if (r.error) throw new Error(erroDe(r) || 'Não foi possível carregar os chamados.');
   _estado.chamados = Array.isArray(r.data) ? r.data : [];
 }
@@ -273,12 +278,12 @@ function abrirModalNovo(tela) {
     if (!assunto || !texto) { erro.textContent = 'Preencha o assunto e a descrição.'; erro.hidden = false; return; }
 
     btn.disabled = true; btn.textContent = 'Enviando…';
-    const r = await abrirChamado(modal.querySelector('#mcn-categoria').value, assunto, texto);
+    const r = await DB.chamados.abrir(modal.querySelector('#mcn-categoria').value, assunto, texto);
     const msg = erroDe(r);
     if (msg) { erro.textContent = msg; erro.hidden = false; btn.disabled = false; btn.textContent = 'Enviar chamado'; return; }
 
     fechar();
-    window.__7tomToast?.exibir(`Chamado #${r.data?.id ?? ''} enviado ao suporte.`, 'sucesso');
+    window.__7tomToast?.exibir(r.ok ? `Chamado #${r.data?.id ?? ''} enviado ao suporte.` : 'Chamado guardado. Será enviado quando a internet voltar.', r.ok ? 'sucesso' : 'aviso');
     _estado.filtro = 'pendentes';
     renderizar();
   });
@@ -292,7 +297,7 @@ function abrirModalNovo(tela) {
 function htmlMensagens(c) {
   return (c.mensagens ?? []).map(m => `
     <li class="chamado-msg ${m.doSuporte ? 'chamado-msg-suporte' : ''}">
-      <span class="chamado-msg-autor">${esc(m.autorNome)} · ${quando(m.em)}</span>
+      <span class="chamado-msg-autor">${esc(m.autorNome)} · ${m.naoEnviada ? 'esperando a internet' : quando(m.em)}</span>
       <span class="chamado-msg-texto">${esc(m.texto)}</span>
     </li>`).join('');
 }
@@ -342,7 +347,7 @@ function abrirModalChamado(tela, id) {
     <div class="modal-overlay" id="modal-chamado" role="dialog" aria-modal="true" aria-labelledby="mc-titulo">
       <div class="modal-caixa chamado-modal">
         <div class="modal-cabecalho">
-          <h2 id="mc-titulo">#${c.id} · ${esc(c.assunto)}</h2>
+          <h2 id="mc-titulo">${numero(c)}${esc(c.assunto)}</h2>
           <button class="btn-acao-pequeno" type="button" data-fechar>Fechar</button>
         </div>
         <div id="mc-conteudo"></div>
@@ -369,7 +374,7 @@ function abrirModalChamado(tela, id) {
           placeholder="Nunca escreva senhas aqui."></textarea>
         <p id="mc-erro" class="campo-erro" hidden role="alert"></p>
         <div class="chamado-acoes">
-          <div class="chamado-acoes-status">${htmlAcoesStatus(ch)}</div>
+          <div class="chamado-acoes-status">${ch.naoEnviado ? '' : htmlAcoesStatus(ch)}</div>
           <button type="submit" class="btn-primario" id="mc-enviar">Enviar</button>
         </div>
       </form>`;
@@ -377,13 +382,17 @@ function abrirModalChamado(tela, id) {
     conversa.scrollTop = conversa.scrollHeight;
 
     const erro = modal.querySelector('#mc-erro');
-    const aplicar = (r) => {
+    const aplicar = async (r) => {
       const msg = erroDe(r);
       if (msg) { erro.textContent = msg; erro.hidden = false; return false; }
       const idx = _estado.chamados.findIndex(x => x.id === ch.id);
-      if (idx >= 0 && r.data) _estado.chamados[idx] = r.data;
+      let novo = r.data ?? null;
+      if (!novo) {   // ficou na fila: a lista do aparelho já inclui o que foi escrito agora
+        await carregar().catch(() => { /* fica como está */ });
+        novo = _estado.chamados.find(x => x.id === ch.id) ?? null;
+      } else if (idx >= 0) _estado.chamados[idx] = novo;
       mudou = true;
-      pintar(r.data ?? ch);
+      pintar(novo ?? ch);
       return true;
     };
 
@@ -394,13 +403,13 @@ function abrirModalChamado(tela, id) {
       if (!texto) { erro.textContent = 'Escreva a mensagem.'; erro.hidden = false; return; }
       const btn = modal.querySelector('#mc-enviar');
       btn.disabled = true; btn.textContent = 'Enviando…';
-      if (!aplicar(await responderChamado(ch.id, texto))) { btn.disabled = false; btn.textContent = 'Enviar'; }
+      if (!await aplicar(await DB.chamados.responder(ch.id, texto, ehRoot()))) { btn.disabled = false; btn.textContent = 'Enviar'; }
     });
 
     modal.querySelectorAll('[data-status]').forEach(b => b.addEventListener('click', async () => {
       b.disabled = true;
       erro.hidden = true;
-      if (!aplicar(await mudarStatusChamado(ch.id, b.dataset.status))) b.disabled = false;
+      if (!await aplicar(await DB.chamados.mudarStatus(ch.id, b.dataset.status))) b.disabled = false;
     }));
   };
 

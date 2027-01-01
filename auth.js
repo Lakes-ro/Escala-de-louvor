@@ -38,7 +38,7 @@
 
 'use strict';
 
-import { supabase, encerrarSessaoRemota, temSessaoRemota, conferirSessaoRemota } from './db-supabase.js';
+import { supabase, encerrarSessaoRemota, temSessaoRemota, conferirSessaoRemota, faltouRede } from './db-supabase.js';
 import { Router }   from './router.js';
 import { DB }       from './db.js';
 import { EM_DEMO, UID_CONTA_DEMO, chaveLocal, entrarNaDemo, sairDaDemo } from './demo-modo.js';
@@ -95,6 +95,7 @@ function limparSessao() {
 /** Usa a mensagem do servidor quando ela é uma frase para a pessoa (ex.: "CPF inválido."). */
 function _mensagemServidor(error, padrao) {
   const msg = error?.message ?? '';
+  if (faltouRede(error)) return 'Sem internet. Isto precisa de conexão, porque a senha é conferida no servidor.';
   if (/SESSAO_INVALIDA/.test(msg)) return 'Sua sessão expirou. Saia e entre de novo.';
   if (/SENHA_PROVISORIA/.test(msg)) return 'Troque sua senha provisória antes de fazer isso.';
   if (/duplicate key|usuarios_pkey|unique/i.test(msg)) return 'Já existe uma conta com esse CPF.';
@@ -130,6 +131,7 @@ async function entrar(cpf, senha) {
   if (error) {
     console.error('[Auth] Erro Supabase:', error.message);
     // Mensagens próprias do servidor (ex.: muitas tentativas) vão direto para a pessoa.
+    if (faltouRede(error)) return { ok: false, erro: 'Sem internet. Para entrar na conta é preciso conexão; depois disso o app funciona sem ela.' };
     if (error.amigavel) return { ok: false, erro: error.message };
     return { ok: false, erro: 'Não foi possível entrar. Tente novamente em instantes.' };
   }
@@ -264,13 +266,17 @@ async function editarUsuario(cpfAlvo, campos, senhaAdminConfirmacao) {
   return { ok: true };
 }
 
-function sair() {
+/**
+ * @param {{ guardarPendentes?: boolean }} [opcoes]  true = quem encerrou foi o servidor, e não a
+ *   pessoa: o que ela fez sem internet fica guardado para quando entrar de novo.
+ */
+function sair({ guardarPendentes = false } = {}) {
   if (EM_DEMO) { sairDaDemo(); return; }
   const saindo = _sessaoAtual;
   limparSessao();
   encerrarSessaoRemota();
   // Celular compartilhado: o próximo a entrar não vê equipe nem escalas de quem saiu.
-  DB.apagarDadosLocais().catch(e => console.warn('[Auth] Não foi possível limpar os dados locais:', e));
+  (guardarPendentes ? DB.apagarMenosPendentes() : DB.apagarDadosLocais()).catch(e => console.warn('[Auth] Não foi possível limpar os dados locais:', e));
   Router.definirUsuario(null);
   emitir('7tom:logout', { usuario: saindo });
   Router.navegar('acesso', {}, true);
@@ -411,7 +417,7 @@ async function criarUsuario(cpfNovo, nomeNovo, papelNovo, senhaAdminConfirmacao,
 
 function init() {
   // O servidor encerrou a sessão (expirada ou derrubada em outro aparelho): volta para o login.
-  document.addEventListener('7tom:sessao-expirada', () => { if (_sessaoAtual) sair(); });
+  document.addEventListener('7tom:sessao-expirada', () => { if (_sessaoAtual) sair({ guardarPendentes: true }); });
   document.addEventListener('7tom:usuario-atual', ev => _atualizarSessao(ev.detail));
 
   const sessao = lerSessao();
@@ -429,11 +435,12 @@ function init() {
 }
 
 /** Papel, igreja ou nome mudaram no servidor: a sessão do aparelho acompanha. */
-function _atualizarSessao(u) {
+async function _atualizarSessao(u) {
+  const nomeDaqui = await DB.perfil.temPendente().catch(() => false);   // o nome mudado aqui ainda vai ser enviado
   if (!_sessaoAtual || _sessaoAtual.uid !== u.uid) return;
   const papel = u.papel ?? _sessaoAtual.papel;
   const path  = u.path  ?? _sessaoAtual.path;
-  const nome  = u.nome  ?? _sessaoAtual.nome;
+  const nome  = nomeDaqui ? _sessaoAtual.nome : u.nome ?? _sessaoAtual.nome;
   if (papel === _sessaoAtual.papel && path === _sessaoAtual.path && nome === _sessaoAtual.nome) return;
   _sessaoAtual = { ..._sessaoAtual, papel, funcao_id: papel, path, nome };
   localStorage.setItem(CHAVE_SESSAO, JSON.stringify(_sessaoAtual));
@@ -473,17 +480,19 @@ async function trocarSenha(senhaAtual, senhaNova) {
 
 /**
  * Muda o próprio nome e instrumentos no banco e na sessão deste aparelho.
- * @returns {Promise<{ok: boolean, erro?: string}>}
+ * Sem internet, vale já neste aparelho e vai ao banco depois.
+ * @returns {Promise<{ok: boolean, pendente?: boolean, erro?: string}>}
  */
 async function editarPerfil(nome, instrumentos) {
   if (!_sessaoAtual?.cpf) return { ok: false, erro: 'Sessão inválida. Faça login novamente.' };
   let data, error;
   try {
     ({ data, error } = await supabase.rpc('editar_perfil', { nome_input: nome, instrumentos_input: instrumentos }));
-  } catch {
-    return { ok: false, erro: 'Sem conexão com o servidor. Verifique sua internet.' };
-  }
-  if (error) return { ok: false, erro: _mensagemServidor(error, 'Não foi possível salvar. Tente novamente.') };
+  } catch (e) { error = e; }
+  const pendente = !!error && faltouRede(error);
+  if (pendente) await DB.perfil.guardar(_sessaoAtual.cpf, nome, instrumentos);
+  else if (!error) await DB.perfil.esquecer();
+  if (error && !pendente) return { ok: false, erro: _mensagemServidor(error, 'Não foi possível salvar. Tente novamente.') };
   _sessaoAtual = {
     ..._sessaoAtual,
     nome:                  data?.nome ?? nome,
@@ -492,7 +501,7 @@ async function editarPerfil(nome, instrumentos) {
   };
   localStorage.setItem(CHAVE_SESSAO, JSON.stringify(_sessaoAtual));
   Router.definirUsuario(_sessaoAtual);
-  return { ok: true };
+  return { ok: true, pendente };
 }
 
 /** Líder de banda: conduz a banda nos cultos em que está escalado (tom, músicas, observações). */

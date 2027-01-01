@@ -5,19 +5,15 @@
    ■ VERSÃO & NOMES DE CACHE
    Incrementar VERSAO_CACHE invalida e reconstrói todos os caches.
 ═══════════════════════════════════════════════════════════════════ */
-const VERSAO_CACHE = 'v38';
+const VERSAO_CACHE = 'v39';
 const CACHE_SHELL    = `7tom-shell-${VERSAO_CACHE}`;
 const CACHE_ASSETS   = `7tom-assets-${VERSAO_CACHE}`;
-const CACHE_FONTES   = `7tom-fontes-${VERSAO_CACHE}`;
-const CACHE_CDN      = `7tom-cdn-${VERSAO_CACHE}`;
+/* Partituras em PDF: sem versão no nome, para uma atualização do app não apagar
+   o que a pessoa já tinha guardado para ler sem internet. */
+const CACHE_PARTITURAS = '7tom-partituras';
 
 // Todos os caches que pertencem a esta versão
-const CACHES_VALIDOS = [CACHE_SHELL, CACHE_ASSETS, CACHE_FONTES, CACHE_CDN];
-
-/* Biblioteca do Supabase (vem do CDN). Sem ela em cache, db.js não carrega
-   e o app inteiro não abre sem internet. Mesma versão fixada em db-supabase.js. */
-const URL_SUPABASE = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/+esm';
-const ORIGEM_CDN   = 'https://cdn.jsdelivr.net';
+const CACHES_VALIDOS = [CACHE_SHELL, CACHE_ASSETS, CACHE_PARTITURAS];
 
 
 /* ═══════════════════════════════════════════════════════════════════
@@ -37,6 +33,10 @@ const SHELL_OBRIGATORIO = [
   './auth.js',
   './db.js',
   './db-supabase.js',
+  './supabase-lib.js',
+  './juntar.js',
+  './fonte-inter.woff2',
+  './fonte-playfair.woff2',
   './agenda.js',
   './cifras.js',
   './impressao-escala.js',
@@ -69,7 +69,6 @@ const SHELL_OBRIGATORIO = [
 
 /* Assets opcionais — falha não impede a instalação */
 const ASSETS_OPCIONAIS = [
-  './dropdown.js',
   './analise-audio.js',
   './analise-worker.js',
   './demo-partitura.pdf',
@@ -78,12 +77,6 @@ const ASSETS_OPCIONAIS = [
   './icon-512.png',
   './icon-maskable-192.png',
   './icon-maskable-512.png',
-];
-
-/* Origens externas permitidas para cache de fontes */
-const ORIGENS_FONTES = [
-  'https://fonts.googleapis.com',
-  'https://fonts.gstatic.com',
 ];
 
 
@@ -113,13 +106,6 @@ self.addEventListener('install', (evento) => {
             console.warn(`[SW 7° Tom] Asset opcional falhou: ${url}`, erro)
           )
         )
-      );
-
-      // Biblioteca do Supabase: tentativa no install (não bloqueia se falhar;
-      // o fetch abaixo guarda o resto dos módulos na primeira abertura online)
-      const cacheCdn = await caches.open(CACHE_CDN);
-      await cacheCdn.add(URL_SUPABASE).catch(erro =>
-        console.warn('[SW 7° Tom] Supabase não foi para o cache no install:', erro)
       );
 
       // Ativa imediatamente sem esperar o tab fechar
@@ -196,67 +182,15 @@ async function cacheFirst(requisicao, nomeCache) {
     return resposta;
   } catch (erro) {
     console.warn('[SW 7° Tom] Cache First falhou, sem rede:', requisicao.url);
-    // Retorna página offline se o shell estiver em cache
-    const offline = await caches.match('./index.html');
-    return offline || new Response('Offline', {
-      status: 503,
-      statusText: 'Service Unavailable',
-    });
+    // Falha de rede de verdade: devolver a página no lugar de um .js só esconderia o problema.
+    return Response.error();
   }
 }
 
-/**
- * Network First: tenta rede, cai no cache se offline.
- * Usado para dados que mudam com frequência.
- * @param {Request} requisicao
- * @param {string} nomeCache
- * @returns {Promise<Response>}
- */
-async function networkFirst(requisicao, nomeCache) {
-  const cache = await caches.open(nomeCache);
-
-  try {
-    const resposta = await fetch(requisicao);
-    if (resposta && resposta.status === 200) {
-      cache.put(requisicao, resposta.clone());
-    }
-    return resposta;
-  } catch (_erro) {
-    const cached = await cache.match(requisicao);
-    if (cached) {
-      console.info('[SW 7° Tom] Network First → servindo do cache:', requisicao.url);
-      return cached;
-    }
-    return new Response(JSON.stringify({ erro: 'offline', dados: null }), {
-      status: 503,
-      headers: { 'Content-Type': 'application/json' },
-    });
-  }
-}
-
-/**
- * Stale While Revalidate: serve cache imediatamente,
- * atualiza em segundo plano. Ideal para fontes externas.
- * @param {Request} requisicao
- * @param {string} nomeCache
- * @returns {Promise<Response>}
- */
-async function staleWhileRevalidate(requisicao, nomeCache) {
-  const cache  = await caches.open(nomeCache);
-  const cached = await cache.match(requisicao);
-
-  // Dispara a atualização em background (sem await)
-  const atualizacaoBackground = fetch(requisicao)
-    .then(resposta => {
-      if (resposta && resposta.status === 200) {
-        cache.put(requisicao, resposta.clone());
-      }
-      return resposta;
-    })
-    .catch(() => { /* silencioso quando offline */ });
-
-  // Retorna o que está em cache (ou aguarda a rede na primeira vez)
-  return cached || atualizacaoBackground;
+/** Abrir o app (por qualquer endereço dele) sempre usa a página guardada. */
+async function pagina(requisicao) {
+  const cache = await caches.open(CACHE_SHELL);
+  return (await cache.match('./index.html')) ?? fetch(requisicao);
 }
 
 
@@ -279,15 +213,6 @@ function eShell(url) {
       pathSemBarra === new URL('./', self.location).pathname.replace(/\/$/, '')
     )
   );
-}
-
-/**
- * Determina se a URL é de uma fonte externa.
- * @param {URL} url
- * @returns {boolean}
- */
-function eFonte(url) {
-  return ORIGENS_FONTES.some(origem => url.href.startsWith(origem));
 }
 
 /**
@@ -324,19 +249,9 @@ self.addEventListener('fetch', (evento) => {
 
   const url = new URL(requisicao.url);
 
-  // ── Fontes externas (Google Fonts) ──
-  if (eFonte(url)) {
-    evento.respondWith(
-      staleWhileRevalidate(requisicao, CACHE_FONTES)
-    );
-    return;
-  }
-
-  // ── Módulos do CDN (supabase-js e seus imports internos) ──
-  if (url.origin === ORIGEM_CDN) {
-    evento.respondWith(
-      staleWhileRevalidate(requisicao, CACHE_CDN)
-    );
+  // ── Abertura do app ──
+  if (requisicao.mode === 'navigate' && url.origin === self.location.origin && !ePDF(url)) {
+    evento.respondWith(pagina(requisicao));
     return;
   }
 
@@ -351,7 +266,7 @@ self.addEventListener('fetch', (evento) => {
   // ── PDFs de partituras ──
   if (ePDF(url)) {
     evento.respondWith(
-      cacheFirst(requisicao, CACHE_ASSETS)
+      cacheFirst(requisicao, CACHE_PARTITURAS)
     );
     return;
   }
@@ -395,7 +310,7 @@ self.addEventListener('message', (evento) => {
     // Pré-cacheia um PDF de partitura enviado pelo app
     case 'CACHEAR_PDF':
       if (dados.url) {
-        caches.open(CACHE_ASSETS).then(cache => {
+        caches.open(CACHE_PARTITURAS).then(cache => {
           cache.add(dados.url)
             .then(() => console.info(`[SW 7° Tom] PDF cacheado: ${dados.url}`))
             .catch(e => console.warn(`[SW 7° Tom] Falha ao cachear PDF:`, e));
@@ -406,7 +321,7 @@ self.addEventListener('message', (evento) => {
     // Remove um PDF específico do cache (ex: partitura desatualizada)
     case 'REMOVER_PDF':
       if (dados.url) {
-        caches.open(CACHE_ASSETS).then(cache => {
+        caches.open(CACHE_PARTITURAS).then(cache => {
           cache.delete(dados.url)
             .then(() => console.info(`[SW 7° Tom] PDF removido do cache: ${dados.url}`));
         });

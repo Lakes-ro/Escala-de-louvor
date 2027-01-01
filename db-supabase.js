@@ -1,20 +1,17 @@
 'use strict';
 
-import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/+esm';
+import { PostgrestClient } from './supabase-lib.js';   // guardada no app: abre sem internet
 import { EM_DEMO, chaveLocal } from './demo-modo.js';
 import { conferirResposta, ligarRegistroDeFalhas } from './falhas.js';
 
 const SUPABASE_URL = 'https://cymgsrlhoymaclvnhsed.supabase.co';
 const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImN5bWdzcmxob3ltYWNsdm5oc2VkIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Njg3MjIzODAsImV4cCI6MjA4NDI5ODM4MH0.OPXpO9-LGRjaG_xWMWY744jxTjb8pShYePOlHKQEvrw';
 
-// Singleton — evita múltiplas instâncias do GoTrueClient
+// Singleton — uma conexão só, mesmo que o módulo seja carregado de novo
 const _chave = '__7tom_supabase__';
 if (!EM_DEMO && !globalThis[_chave]) {
-  globalThis[_chave] = createClient(SUPABASE_URL, SUPABASE_KEY, {
-    auth: {
-      storageKey: '7tom-auth',
-      persistSession: false,
-    },
+  globalThis[_chave] = new PostgrestClient(`${SUPABASE_URL}/rest/v1`, {
+    headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}` },
   });
 }
 
@@ -26,6 +23,76 @@ const _clienteDemo = {
 };
 
 const _cliente = EM_DEMO ? _clienteDemo : globalThis[_chave];
+
+/* ═══════════════════════════════════════════════════════════════════
+   ■ REDE
+   Todo pedido ao servidor passa por _rpc(). Sem internet ele responde na
+   hora; com internet ruim (Wi-Fi conectado que não navega) desiste depois
+   de um tempo, e os pedidos seguintes nem tentam por alguns segundos. Assim
+   nenhuma tela fica esperando: o app segue com o que está no aparelho.
+═══════════════════════════════════════════════════════════════════ */
+const SEM_REDE      = 'Failed to fetch (sem conexão)';
+const PAUSA_MS      = 15 * 1000;
+const LIMITE_MS     = 15 * 1000;
+const LIMITE_LONGO  = 60 * 1000;
+const LONGAS        = /sincronizar|copia_seguranca|listar_extras/;
+/** A pessoa está esperando por estas e elas não têm versão offline: sempre tentam. */
+const SEMPRE_TENTAR = /^sessao_|senha|membro|copia/;
+
+let _semRedeAte = 0;      // até quando nem tentar
+let _tentarAte  = 0;      // a pessoa pediu para tentar: ignora o "offline" do navegador
+let _redeOk     = null;   // null = ainda não se sabe
+
+/** O pedido não chegou ao servidor (ou a resposta não voltou)? */
+export const faltouRede = (erro) =>
+  /failed to fetch|load failed|networkerror|network request|network connection|fetch failed|aborted|timed? ?out/i.test(erro?.message ?? String(erro ?? ''));
+
+/** false = o último pedido não conseguiu falar com o servidor. */
+export const redeOk = () => EM_DEMO || (_redeOk !== false && navigator.onLine);
+
+function _anotarRede(ok) {
+  _semRedeAte = ok ? 0 : Date.now() + PAUSA_MS;
+  if (ok === _redeOk) return;
+  _redeOk = ok;
+  document.dispatchEvent(new CustomEvent('7tom:rede', { detail: { ok } }));
+}
+
+const _emCurso = new Set();   // pedidos sem resposta: { corte, em, trocado }
+
+/**
+ * Esquece a falha anterior: o próximo pedido tenta de verdade. Pedidos presos
+ * há alguns segundos na conexão antiga são soltos (quem os fez tenta de novo).
+ */
+export function tentarRedeDeNovo() {
+  _semRedeAte = 0;
+  _tentarAte  = Date.now() + 5000;
+  for (const p of _emCurso) {
+    p.trocado = true;   // se falhar, a culpa é da conexão antiga
+    if (Date.now() - p.em > 3000) p.corte.abort();
+  }
+}
+
+async function _rpc(nome, args) {
+  if (EM_DEMO) return _cliente.rpc(nome, args);
+  const agora = Date.now();
+  const semSinal = !navigator.onLine && agora > _tentarAte;
+  if (semSinal || (agora < _semRedeAte && !SEMPRE_TENTAR.test(nome))) {
+    if (semSinal) _anotarRede(false);
+    return { data: null, error: { message: SEM_REDE } };
+  }
+  const corte  = new AbortController();
+  const pedido = { corte, em: agora, trocado: false };
+  _emCurso.add(pedido);
+  const relogio = setTimeout(() => corte.abort(), LONGAS.test(nome) ? LIMITE_LONGO : LIMITE_MS);
+  let r;
+  try { r = await _cliente.rpc(nome, args).abortSignal(corte.signal); }
+  catch (e) { r = { data: null, error: { message: e?.message ?? String(e) } }; }
+  finally { clearTimeout(relogio); _emCurso.delete(pedido); }
+  // Um código (ex.: 57014, consulta cancelada no banco) só existe se o servidor respondeu.
+  const faltou = !!r.error && (corte.signal.aborted || (!r.status && faltouRede(r.error)));
+  if (!faltou || !pedido.trocado) _anotarRede(!faltou);
+  return faltou ? { data: null, error: { message: SEM_REDE } } : r;
+}
 
 /* ═══════════════════════════════════════════════════════════════════
    ■ PONTE PARA A API v2 DO BANCO (out/2026)
@@ -76,7 +143,7 @@ function _guardarSessao(token, usuario) {
 }
 
 function _esquecerSessao() {
-  _token = null; _eu = null; _membros.clear();
+  _token = null; _eu = null; _membros.clear(); _sinc = null;
   _ss.del(CHAVE_TOKEN); _ss.del(CHAVE_EU);
 }
 
@@ -89,7 +156,7 @@ const _erro = (message, extra = {}) => ({ data: null, error: { message, ...extra
 /** Chama uma função nova do banco; avisa o app se a sessão expirou. */
 async function _api(nome, args) {
   if (!_token && nome !== 'sessao_entrar') return _erro('SESSAO_INVALIDA', { code: '28000' });
-  const r = await _cliente.rpc(nome, args);
+  const r = await _rpc(nome, args);
   if (r.error && /SESSAO_INVALIDA/.test(r.error.message ?? '')) {
     _esquecerSessao();
     try { document.dispatchEvent(new CustomEvent('7tom:sessao-expirada')); } catch { /* fora do navegador */ }
@@ -102,8 +169,14 @@ async function _api(nome, args) {
 let _sinc = null;   // { em: ms, promessa }
 function _sincronizar() {
   if (_sinc && Date.now() - _sinc.em < 4000) return _sinc.promessa;
+  const geracao  = _geracao;
+  const token    = _token;
   const promessa = _api('api_sincronizar', { token_input: _token }).then(r => {
     if (r.error) { _sinc = null; return r; }
+    // A conta saiu enquanto a resposta vinha: nada dela volta para o aparelho.
+    if (token !== _token) return { data: null, error: { message: 'SESSAO_INVALIDA' } };
+    // Algo foi salvo enquanto a resposta vinha: ela já nasceu velha e desfaria a mudança na tela.
+    if (geracao !== _geracao) return _sincronizar();
     for (const m of r.data?.equipe ?? []) _membros.set(m.uid, m);
     _avisarUsuarioAtual(r.data?.usuario);
     return r;
@@ -120,7 +193,10 @@ function _avisarUsuarioAtual(u) {
   }
   document.dispatchEvent(new CustomEvent('7tom:usuario-atual', { detail: u }));
 }
-const _invalidarLeitura = () => { _sinc = null; };
+/** A próxima leitura busca de novo no servidor (para comparar antes de enviar o que esperava). */
+export const lerDeNovo = () => { _sinc = null; };
+let _geracao = 0;
+const _invalidarLeitura = () => { _sinc = null; _geracao++; };
 
 const _linhaMembro = (m) => ({
   uid: m.uid, cpf: _chaveDe(m.uid) ?? m.cpf, nome: m.nome, funcao_id: m.papel,
@@ -347,7 +423,7 @@ const _traducoes = {
 export const supabase = {
   rpc(nome, args = {}) {
     const traduzir = _traducoes[nome];
-    return traduzir ? traduzir(args) : _cliente.rpc(nome, args);
+    return traduzir ? traduzir(args) : _rpc(nome, args);
   },
   from(...a) { return _cliente.from(...a); },
 };
@@ -356,7 +432,7 @@ export const supabase = {
 export async function encerrarSessaoRemota() {
   const token = _token;
   _esquecerSessao();
-  if (token) { try { await _cliente.rpc('sessao_sair', { token_input: token }); } catch { /* offline */ } }
+  if (token) { try { await _rpc('sessao_sair', { token_input: token }); } catch { /* offline */ } }
 }
 
 export const temSessaoRemota = () => !!_token;
@@ -475,7 +551,7 @@ export const resolverFalhas = (ids) => _api('api_resolver_falhas', { token_input
 ligarRegistroDeFalhas({
   uid: () => (_token ? _eu?.uid ?? null : null),
   // Direto no cliente, e não por _api(): uma falha ao registrar não pode virar outra falha.
-  enviar: async (falhas) => !(await _cliente.rpc('api_registrar_falhas', { token_input: _token, falhas_input: falhas })).error,
+  enviar: async (falhas) => !(await _rpc('api_registrar_falhas', { token_input: _token, falhas_input: falhas })).error,
 });
 
 /* ── Chamados de suporte (líderes abrem, administrador responde) ───── */

@@ -277,9 +277,8 @@ async function renderizar({ silencioso = false } = {}) {
   try {
     // Com internet, traz os eventos e respostas da equipe antes de mostrar.
     const path = Auth.usuario?.path;
-    if (path && navigator.onLine) {
-      await DB.eventos.sincronizarPendentes(path).catch(() => {});
-      await DB.eventos.sincronizarDeRemoto(path).catch(() => {});
+    if (path && !silencioso) {
+      await DB.esperarPouco(DB.enviarPendentes(path).then(() => DB.eventos.sincronizarDeRemoto(path)));
     }
     const nomes = new Map((await DB.usuarios.listarTodos().catch(() => [])).map(u => [u.cpf, u.nome]));
 
