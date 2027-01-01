@@ -92,6 +92,9 @@ import { EM_DEMO, NOME_BANCO_DEMO } from './demo-modo.js';
 /* ═══════════════════════════════════════════════════════════════════
    ■ CONFIGURAÇÃO DO BANCO
 ═══════════════════════════════════════════════════════════════════ */
+/** Hoje no relógio do aparelho. Em UTC, depois das 21h de Brasília já seria amanhã. */
+const _hojeLocal = () => new Date().toLocaleDateString('sv-SE');
+
 const NOME_BANCO   = EM_DEMO ? NOME_BANCO_DEMO : '7tom-db';
 const VERSAO_BANCO = 1;
 
@@ -910,7 +913,7 @@ const escalas = {
       IDBKeyRange.bound(dataInicio, dataFim + '￿'));
   },
   listarFuturas() {
-    const hoje = new Date().toISOString().slice(0, 10);
+    const hoje = _hojeLocal();
     return listarViaCursor('escalas', 'por_data', IDBKeyRange.lowerBound(hoje));
   },
   /** Remove a escala e as alocações dela (somente local). */
@@ -1307,7 +1310,7 @@ const eventos = {
     );
   },
   listarFuturos() {
-    const hoje = new Date().toISOString().slice(0, 10);
+    const hoje = _hojeLocal();
     return listarViaCursor('eventos', 'por_data', IDBKeyRange.lowerBound(hoje));
   },
   /** Remove o evento e as respostas dele (somente local). */
