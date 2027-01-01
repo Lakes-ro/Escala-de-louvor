@@ -62,6 +62,7 @@ const SHELL_OBRIGATORIO = [
   './demo-geral.js',
   './demo.css',
   './planilha.js',
+  './copia-seguranca.js',
 ];
 
 /* Assets opcionais — falha não impede a instalação */
