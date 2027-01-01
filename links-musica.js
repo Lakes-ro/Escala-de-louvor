@@ -13,6 +13,7 @@
 import { Auth } from './auth.js';
 import { DB }   from './db.js';
 import { esc }  from './seguranca.js';
+import { EM_DEMO } from './demo-modo.js';
 
 const SITES = Object.freeze({
   tocar: {
@@ -106,9 +107,12 @@ export function htmlDicaLinks(tipos) {
   return `<p class="links-musica-dica">${partes.join('. ')}. Abre fora do app.</p>`;
 }
 
+// Na demonstração as músicas são inventadas: a busca viria vazia.
 // Sem internet o site não abre: avisa em vez de mostrar uma página de erro.
 document.addEventListener('click', (ev) => {
-  if (!ev.target.closest?.('.link-musica') || navigator.onLine) return;
+  if (!ev.target.closest?.('.link-musica') || (navigator.onLine && !EM_DEMO)) return;
   ev.preventDefault();
-  window.__7tomToast?.exibir('Sem internet agora. O Cifra Club e o Letras precisam de conexão.', 'aviso');
+  window.__7tomToast?.exibir(EM_DEMO
+    ? 'Esta música é inventada. No sistema real, o botão abre a busca do Cifra Club ou do Letras com o nome dela.'
+    : 'Sem internet agora. O Cifra Club e o Letras precisam de conexão.', EM_DEMO ? 'info' : 'aviso');
 });

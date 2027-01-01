@@ -135,7 +135,7 @@ const PASSOS = [
   { perfil: 'musico', rota: 'dashboard', alvo: '[aria-labelledby="titulo-minhas"]', titulo: 'O músico abre o app',
     texto: 'A primeira coisa que ele vê é quando toca, em que instrumento e quais músicas. O ensaio de sexta entra sozinho para quem está no sábado.' },
   { perfil: 'musico', rota: 'cifra', params: naCifra, alvo: '#tela-cifra .cifra-controles', titulo: 'Cifra e partitura',
-    texto: 'A cifra já abre no tom da escala. Dá para mudar o tom, aumentar a letra, ver só a letra e abrir a partitura em PDF.' },
+    texto: 'A cifra já abre no tom da escala. Dá para mudar o tom, aumentar a letra, ver só a letra, abrir a partitura em PDF e ir para o Cifra Club ou o Letras.' },
   { perfil: 'musico', rota: 'eventos', alvo: '.evento-respostas-btns', titulo: 'Confirmação de presença',
     texto: 'Em ensaios extras e eventos especiais, cada um responde se vai, talvez ou não pode. Toque em uma resposta: depois ela aparece para o líder.' },
   { perfil: 'musico', rota: 'perfil', alvo: '[aria-labelledby="titulo-indisp"]', titulo: 'Avisar que não pode',

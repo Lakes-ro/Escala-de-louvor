@@ -8,9 +8,10 @@
  */
 'use strict';
 
-export const IGREJA = 'demo.igreja_central';
+/** No padrão das igrejas reais (igreja.js), com uma cidade que não existe. */
+export const IGREJA = 'brasil.rj.cidade_exemplo__central';
 /** Aumentar ao mudar os dados: quem já abriu a demonstração recebe a base nova. */
-export const VERSAO_BASE = 2;
+export const VERSAO_BASE = 3;
 
 /** Visões do seletor. O CPF é só a chave local: nenhum deles é um CPF válido. */
 export const PERFIS = Object.freeze({
