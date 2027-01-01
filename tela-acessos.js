@@ -24,6 +24,7 @@
 
 'use strict';
 
+import { nomeIgreja as formatarPath } from './igreja.js';
 import { Auth }   from './auth.js';
 import { Router } from './router.js';
 import { carregarAcessos, redefinirSenhaMembro, encerrarSessoesMembro, definirAtivoMembro, excluirMembro } from './db-supabase.js';
@@ -72,13 +73,6 @@ const iniciais = (nome = '') =>
   nome.trim().split(/\s+/).slice(0, 2).map(p => p[0] ?? '').join('').toUpperCase();
 
 const ehRoot = () => (Auth.usuario?.funcao_id ?? Auth.usuario?.papel) === 'root';
-
-function formatarPath(path) {
-  if (!path) return '';
-  return path.split('.')
-    .map(seg => seg.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase()))
-    .join(' → ');
-}
 
 function dataCurta(iso) {
   if (!iso) return '';
@@ -403,7 +397,7 @@ function htmlFiltroIgreja() {
   const lista = igrejas(_estado.dados.membros);
   if (lista.length < 2) return '';
   return `
-    <label class="campo-label" for="acessos-igreja">Igreja / região</label>
+    <label class="campo-label" for="acessos-igreja">Igreja</label>
     <select id="acessos-igreja" class="cifra-tom-select acessos-igreja">
       <option value="">Todas as igrejas</option>
       ${lista.map(p => `<option value="${esc(p)}" ${p === _estado.igreja ? 'selected' : ''}>${esc(formatarPath(p))}</option>`).join('')}

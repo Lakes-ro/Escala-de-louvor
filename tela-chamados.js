@@ -18,6 +18,7 @@
 
 'use strict';
 
+import { nomeIgreja as formatarPath } from './igreja.js';
 import { Auth }   from './auth.js';
 import { Router } from './router.js';
 import { htmlNavEquipe, vincularNavEquipe } from './tela-acessos.js';
@@ -62,11 +63,6 @@ function quando(iso) {
   if (h < 24)   return `há ${h} h`;
   return d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }) + ' ' +
          d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-}
-
-function formatarPath(path) {
-  if (!path) return '';
-  return path.split('.').map(seg => seg.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase())).join(' → ');
 }
 
 const badgeStatus = (s) => `<span class="badge ${STATUS[s]?.cls ?? ''}">${STATUS[s]?.rotulo ?? esc(s)}</span>`;
