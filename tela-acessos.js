@@ -47,7 +47,7 @@ const PAPEL_COR   = Object.freeze({
 const GRUPOS = Object.freeze({
   entradas:   new Set(['entrou', 'saiu', 'primeiro_acesso']),
   alertas:    new Set(['login_falhou', 'login_bloqueado', 'login_recusado']),
-  alteracoes: new Set(['criou', 'excluiu', 'papel', 'desativou', 'reativou', 'redefiniu_senha', 'trocou_senha', 'mudou_local', 'editou', 'desconectou']),
+  alteracoes: new Set(['criou', 'excluiu', 'papel', 'desativou', 'reativou', 'redefiniu_senha', 'trocou_senha', 'mudou_local', 'editou', 'desconectou', 'copia_seguranca']),
 });
 
 const _estado = {
@@ -332,6 +332,7 @@ function descreverEvento(r) {
     case 'mudou_local':     return { tipo: 'acao',   texto: `${ator} mudou a igreja de ${alvo}`,
                                      extra: ehRoot() ? String(r.detalhe ?? '').split(' → ').map(formatarPath).join('  ⟶  ') : '' };
     case 'editou':          return { tipo: 'acao',   texto: `${ator} editou os dados de ${alvo}`, extra: r.detalhe ?? '' };
+    case 'copia_seguranca': return { tipo: 'neutro', texto: `${alvo} baixou uma cópia de segurança` };
     case 'desconectou':     return { tipo: 'alerta', texto: `${ator} desconectou os aparelhos de ${alvo}`, extra: r.detalhe ?? '' };
     default:                return { tipo: 'neutro', texto: `${esc(r.acao)} — ${alvo}` };
   }

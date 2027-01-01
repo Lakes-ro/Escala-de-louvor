@@ -406,6 +406,11 @@ export function excluirMembro(uid, senhaConfirmacao) {
   });
 }
 
+/** Cópia de segurança completa. Só o administrador; o banco confere papel e senha. */
+export function baixarCopiaSeguranca(senhaConfirmacao) {
+  return _api('api_copia_seguranca', { token_input: _token, senha_confirmacao_input: senhaConfirmacao });
+}
+
 /* ── Tom por escala e indisponibilidade ───────────────────────────── */
 /** Define o tom de uma música numa escala ('' volta ao tom da música). */
 export async function definirTomEscala(escalaId, musicaId, tom) {

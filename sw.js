@@ -5,7 +5,7 @@
    ■ VERSÃO & NOMES DE CACHE
    Incrementar VERSAO_CACHE invalida e reconstrói todos os caches.
 ═══════════════════════════════════════════════════════════════════ */
-const VERSAO_CACHE = 'v29';
+const VERSAO_CACHE = 'v32';
 const CACHE_SHELL    = `7tom-shell-${VERSAO_CACHE}`;
 const CACHE_ASSETS   = `7tom-assets-${VERSAO_CACHE}`;
 const CACHE_FONTES   = `7tom-fontes-${VERSAO_CACHE}`;
@@ -51,6 +51,7 @@ const SHELL_OBRIGATORIO = [
   './tela-chamados.js',
   './tela-eventos.js',
   './tela-perfil.js',
+  './copia-seguranca.js',
 ];
 
 /* Assets opcionais — falha não impede a instalação */
