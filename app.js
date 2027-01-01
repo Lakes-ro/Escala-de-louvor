@@ -13,6 +13,7 @@ import { Router }        from './router.js';
 import { TelaDashboard } from './tela-dashboard.js';
 import { Agenda }        from './agenda.js';
 import { Aparelho, ehCampoDeTexto } from './aparelho.js';
+import { EM_DEMO, CPF_GENERICO_DEMO, entrarNaDemo } from './demo-modo.js';
 
 const CONFIG = Object.freeze({
   CHAVE_TEMA:    '7tom:tema',
@@ -205,12 +206,13 @@ const ModuloAcesso = (() => {
 
     if (!d.length)             return mostrarErro('Informe seu CPF para continuar.');
     if (d.length < 11)         return mostrarErro('CPF incompleto.');
-    if (!ModuloCPF.validar(d)) return mostrarErro('CPF inválido. Confira os números.');
+    if (d !== CPF_GENERICO_DEMO && !ModuloCPF.validar(d)) return mostrarErro('CPF inválido. Confira os números.');
     if (!senha.trim())         return mostrarErro('Digite sua senha.');
 
     setCarregando(true);
     const resultado = await Auth.entrar(d, senha);
 
+    if (resultado.demo) return;   // a página está reabrindo na demonstração
     if (resultado.ok) {
       // Primeiro acesso: o servidor só libera os dados depois da senha definitiva.
       if (resultado.usuario?.senhaProvisoria) await pedirSenhaDefinitiva(senha);
@@ -277,6 +279,10 @@ const ModuloAcesso = (() => {
   function init() {
     document.getElementById('form-acesso')?.addEventListener('submit', aoSubmeter);
 
+    document.getElementById('btn-demo')?.addEventListener('click', () => {
+      if (!entrarNaDemo()) ModuloToast.exibir('Este navegador não permite abrir a demonstração (armazenamento bloqueado).', 'erro');
+    });
+
     // Olhinho — login
     const btnOlho  = document.getElementById('btn-olho-senha');
     const inputPwd = document.getElementById('input-senha');
@@ -325,7 +331,7 @@ const ModuloSync = (() => {
 
   async function sincronizar(forcar = false) {
     const usuario = Auth.usuario;
-    if (!usuario?.path || !navigator.onLine) return false;
+    if (!usuario?.path || !(navigator.onLine || EM_DEMO)) return false;
     if (!forcar && Date.now() - ultimo < INTERVALO_MIN_MS) return false;
     ultimo = Date.now();
     const ok = await DB.sincronizarTudo(usuario.path);
@@ -672,13 +678,16 @@ async function inicializar() {
   Aparelho.init();
 
   ModuloAbertura.init();
-  const usuarioLogado = Auth.init();
+  let usuarioLogado = Auth.init();
 
   ModuloTelas.init();
   ModuloCPF.init();
   ModuloAcesso.init();
   ModuloNavBar.init();
   ModuloSync.init();
+
+  // Apresentação com dados fictícios: entra sozinha, sem conta nenhuma.
+  if (EM_DEMO) usuarioLogado = await (await import('./demo-painel.js')).iniciarDemo();
 
   if (usuarioLogado && !usuarioLogado.senhaProvisoria) await ModuloAbertura.abrirComSessao(usuarioLogado);
   else await ModuloAbertura.mostrar(null);
