@@ -983,7 +983,8 @@ const escalas = {
       const sE = tx.objectStore('escalas');
       const sA = tx.objectStore('alocacoes');
 
-      if (idsRemotos.size) {
+      // Lista vazia também vale: era a última e foi excluída no servidor.
+      if (Array.isArray(data)) {
         sE.openCursor().onsuccess = (ev) => {
           const c = ev.target.result;
           if (!c) return;
@@ -1353,7 +1354,8 @@ const eventos = {
       const sE = tx.objectStore('eventos');
       const sR = tx.objectStore('respostas');
 
-      if (idsRemotos.size) {
+      // Lista vazia também vale: era a última e foi excluída no servidor.
+      if (Array.isArray(data)) {
         sE.openCursor().onsuccess = (ev) => {
           const c = ev.target.result;
           if (!c) return;
