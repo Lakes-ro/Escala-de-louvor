@@ -5,7 +5,7 @@
    ■ VERSÃO & NOMES DE CACHE
    Incrementar VERSAO_CACHE invalida e reconstrói todos os caches.
 ═══════════════════════════════════════════════════════════════════ */
-const VERSAO_CACHE = 'v30';
+const VERSAO_CACHE = 'v31';
 const CACHE_SHELL    = `7tom-shell-${VERSAO_CACHE}`;
 const CACHE_ASSETS   = `7tom-assets-${VERSAO_CACHE}`;
 const CACHE_FONTES   = `7tom-fontes-${VERSAO_CACHE}`;
@@ -57,6 +57,7 @@ const SHELL_OBRIGATORIO = [
   './demo-painel.js',
   './demo-geral.js',
   './demo.css',
+  './planilha.js',
 ];
 
 /* Assets opcionais — falha não impede a instalação */

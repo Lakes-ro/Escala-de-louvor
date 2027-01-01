@@ -15,6 +15,7 @@ import { DB }     from './db.js';
 import { Router } from './router.js';
 import { Agenda } from './agenda.js';
 import { esc }    from './seguranca.js';
+import { criarPlanilha } from './planilha.js';
 
 const ID_TELA = 'tela-geral';
 const DIAS_A_FRENTE = 21;
@@ -52,6 +53,8 @@ async function _carregar() {
 }
 
 const _liderDe = (e) => e.equipe.find(a => a.pessoa?.papel === 'lider_banda');
+/** Nome escrito no título da escala; sem ele, o do líder de banda. */
+const _nomeBanda = (e) => e.titulo?.match(/Banda [^·|]+/)?.[0].trim() || (_liderDe(e) ? `Banda de ${_liderDe(e).pessoa.nome}` : '');
 const _falta   = (e) => FORMACAO.filter(([, serve]) => !e.equipe.some(a => serve.includes(a.instrumento))).map(([rotulo]) => rotulo);
 
 function _pendencias(d) {
@@ -75,7 +78,7 @@ function _bandas(d) {
     const lider = _liderDe(e);
     if (!lider) return;
     const b = mapa.get(lider.cpf) ?? { lider: lider.pessoa.nome, nome: '', pessoas: new Map(), feitos: 0, proximo: null };
-    b.nome = e.titulo?.match(/Banda [^·|]+/)?.[0].trim() || b.nome || `Banda de ${lider.pessoa.nome}`;
+    b.nome = _nomeBanda(e);
     e.equipe.forEach(a => a.pessoa && b.pessoas.set(a.pessoa.nome, a.instrumento));
     if (d.passados.includes(e)) b.feitos++; else b.proximo ??= e;
     mapa.set(lider.cpf, b);
@@ -161,18 +164,55 @@ function _html(d) {
 }
 
 /* ─── Planilha ───────────────────────────────────────────────────── */
+/** Uma aba por pergunta, para quem não conhece planilha achar a resposta sem filtrar nada. */
+function _abasDaPlanilha(d) {
+  const musica  = new Map(d.musicas.map(m => [m.id, m]));
+  const culto   = (e) => (e.titulo || Agenda.rotuloCulto(e.tipoCulto)).split(' · ')[0];
+  const nomes   = (e, vocal) => e.equipe.filter(a => (a.instrumento === 'Vocal') === vocal)
+    .map(a => (vocal ? a.pessoa?.nome ?? '' : `${a.instrumento || 'A definir'}: ${a.pessoa?.nome ?? ''}`)).join('\n');
+  const repertorio = (e) => (e.musicaIds ?? []).map(id => musica.get(id)).filter(Boolean)
+    .map((m, i) => { const tom = e.tons?.[m.id] || m.tom; return `${i + 1}. ${m.titulo}${tom ? ` (${tom})` : ''}`; }).join('\n');
+  const pendencias = _pendencias(d);
+  const falta = (e) => pendencias.filter(p => p.params?.id === String(e.id)).map(p => p.oque).join('\n');
+  const linhaCulto = (e) => [e.dataISO, e.horaInicio, culto(e), _nomeBanda(e), repertorio(e), nomes(e, true), nomes(e, false)];
+  const colunasCulto = [
+    { titulo: 'Dia', largura: 17, tipo: 'data' }, { titulo: 'Hora', largura: 8, tipo: 'centro' }, { titulo: 'Culto', largura: 20 },
+    { titulo: 'Banda', largura: 20, tipo: 'forte' }, { titulo: 'Músicas (tom)', largura: 30 }, { titulo: 'Quem canta', largura: 20 },
+    { titulo: 'Quem toca', largura: 28 },
+  ];
+  const proximos = [
+    ...d.futuros.map(e => [...linhaCulto(e), falta(e)]),
+    ...d.semEscala.map(i => [i.dataISO, i.hora, i.titulo, '', '', '', '', 'Escala ainda não criada']),
+  ].sort((a, b) => (a[0] + a[1]).localeCompare(b[0] + b[1]));
+
+  const gente = d.usuarios.filter(u => !['diretor', 'associado'].includes(u.papel));
+  const papelDe = (e, u) => e.equipe.find(a => a.cpf === u.cpf);
+  const comQuem = (lista, u) => lista.filter(e => papelDe(e, u));
+  const cultosDa = (lista, id) => lista.filter(e => e.musicaIds?.includes(id));
+
+  return [
+    { nome: 'Próximos cultos', cor: 'D97706', titulo: 'Próximos cultos', nota: 'Cada linha é um culto. Na última coluna, em vermelho, o que ainda falta resolver.',
+      colunas: [...colunasCulto, { titulo: 'Falta resolver', largura: 30, tipo: 'alerta' }], linhas: proximos },
+    { nome: 'Meus dias', cor: '3730A3', titulo: 'Meus dias', nota: 'Ache seu nome na primeira coluna e siga a linha: aparece o que você faz em cada dia.',
+      colunas: [{ titulo: 'Nome', largura: 22, tipo: 'forte' }, ...d.futuros.map(e => ({ titulo: `${culto(e).replace('Culto de ', '')}\n${_curta(e.dataISO)}`, largura: 12, tipo: 'marca' }))],
+      linhas: gente.map(u => [u.nome, ...d.futuros.map(e => papelDe(e, u)?.instrumento ?? '')]) },
+    { nome: 'Músicas', cor: '166534', filtro: true, titulo: 'Músicas', nota: `Quantas vezes cada música foi usada nos últimos ${DIAS_ATRAS} dias e quando ela volta.`,
+      colunas: [{ titulo: 'Música', largura: 30, tipo: 'forte' }, { titulo: 'Tom', largura: 9, tipo: 'centro' }, { titulo: 'Coleção', largura: 24 },
+        { titulo: 'Vezes usada', largura: 14, tipo: 'centro' }, { titulo: 'Última vez', largura: 17, tipo: 'data' }, { titulo: 'Próxima vez', largura: 17, tipo: 'data' }, { titulo: 'Tem cifra?', largura: 13, tipo: 'centro' }],
+      linhas: d.musicas.map(m => [m.titulo, m.tom, m.colecao, cultosDa(d.passados, m.id).length, cultosDa(d.passados, m.id).at(-1)?.dataISO, cultosDa(d.futuros, m.id)[0]?.dataISO, m.cifra ? 'Sim' : 'Não'])
+        .sort((a, b) => b[3] - a[3] || a[0].localeCompare(b[0], 'pt-BR')) },
+    { nome: 'Participação', cor: '8A8278', filtro: true, titulo: 'Participação', nota: `Quantos cultos cada pessoa fez nos últimos ${DIAS_ATRAS} dias. Quem fez menos vem primeiro.`,
+      colunas: [{ titulo: 'Nome', largura: 24, tipo: 'forte' }, { titulo: 'O que faz', largura: 26 }, { titulo: 'Cultos feitos', largura: 15, tipo: 'centro' },
+        { titulo: 'Último culto', largura: 17, tipo: 'data' }, { titulo: 'Próximo culto', largura: 17, tipo: 'data' }],
+      linhas: gente.map(u => [u.nome, (u.instrumentos ?? []).join(', '), comQuem(d.passados, u).length, comQuem(d.passados, u).at(-1)?.dataISO, comQuem(d.futuros, u)[0]?.dataISO])
+        .sort((a, b) => a[2] - b[2] || a[0].localeCompare(b[0], 'pt-BR')) },
+    { nome: 'Cultos passados', cor: '8A8278', filtro: true, titulo: 'Cultos passados', nota: `Últimos ${DIAS_ATRAS} dias, do mais recente para o mais antigo.`,
+      colunas: colunasCulto, linhas: d.passados.map(linhaCulto).reverse() },
+  ].map(a => ({ ...a, nota: `${a.nota} Dados fictícios da demonstração.` }));
+}
+
 function _baixarPlanilha(d) {
-  const titulo = new Map(d.musicas.map(m => [m.id, m.titulo]));
-  // Aspas em tudo; texto que começa com = + - @ não pode virar fórmula no Excel.
-  const celula = (v) => `"${String(v ?? '').replace(/^([=+\-@])/, "'$1").replace(/"/g, '""')}"`;
-  const linhas = [['Data', 'Hora', 'Culto', 'Pessoa', 'Instrumento', 'Músicas', 'Observação: dados fictícios da demonstração']];
-  [...d.passados, ...d.futuros].forEach(e => {
-    const musicas = (e.musicaIds ?? []).map(id => titulo.get(id)).filter(Boolean).join(', ');
-    (e.equipe.length ? e.equipe : [{}]).forEach(a => linhas.push([
-      e.dataISO.split('-').reverse().join('/'), e.horaInicio, e.titulo, a.pessoa?.nome, a.instrumento, musicas]));
-  });
-  const arquivo = new Blob(['\ufeff' + linhas.map(l => l.map(celula).join(';')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
-  const link = Object.assign(document.createElement('a'), { href: URL.createObjectURL(arquivo), download: 'escalas-demonstracao.csv' });
+  const link = Object.assign(document.createElement('a'), { href: URL.createObjectURL(criarPlanilha(_abasDaPlanilha(d))), download: 'escalas-demonstracao.xlsx' });
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 10000);
 }

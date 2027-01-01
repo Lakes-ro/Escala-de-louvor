@@ -147,7 +147,7 @@ const PASSOS = [
   { perfil: 'lider', rota: 'geral', alvo: '#geral-pendencias', titulo: 'O que precisa de atenção',
     texto: 'A visão geral reúne as pendências: culto sem escala, sem música, instrumento faltando ou alguém escalado que avisou que não pode.' },
   { perfil: 'lider', rota: 'geral', alvo: '#geral-relatorios', titulo: 'Relatórios',
-    texto: 'Imprima a visão geral ou baixe a planilha com todas as escalas. Cada escala também pode ser impressa ou enviada pelo WhatsApp.' },
+    texto: 'Imprima a visão geral ou baixe a planilha, com uma aba para cada assunto: cultos, os dias de cada pessoa, músicas e participação. Cada escala também pode ser impressa ou enviada pelo WhatsApp.' },
 ];
 
 let guia = null;
