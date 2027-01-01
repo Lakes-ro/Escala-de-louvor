@@ -39,6 +39,7 @@ const SHELL_OBRIGATORIO = [
   './db-supabase.js',
   './agenda.js',
   './cifras.js',
+  './impressao-escala.js',
   './seguranca.js',
   './igreja.js',
   './cidades.js',

@@ -1519,6 +1519,134 @@
   .agenda-item { break-inside: avoid; }
 }
 
+/* Folha A4 da escala (impressao-escala.js). Escondida na tela; no papel
+   substitui a tela inteira. Cores fixas: o papel é branco nos dois temas. */
+.folha-escala { display: none; }
+
+.folha-escala,
+.folha-escala * { box-sizing: border-box; margin: 0; }
+
+.folha-escala {
+  --folha-letra: 1;
+  padding: 12mm 14mm;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  background: #fff;
+  color: #1a1a1a;
+  font-family: 'Inter', system-ui, sans-serif;
+  font-size: calc(12.5pt * var(--folha-letra));
+  line-height: 1.35;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+.folha-escala ol,
+.folha-escala ul { list-style: none; padding: 0; }
+
+/* Só enquanto o tamanho da letra é calculado (não chega a aparecer). */
+.folha-escala.folha-medindo {
+  display: block;
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 210mm;
+  visibility: hidden;
+}
+
+.folha-topo { padding-bottom: 1em; border-bottom: 2.5pt solid #d97706; }
+.folha-linha-marca {
+  display: flex;
+  justify-content: space-between;
+  gap: 1em;
+  font-size: .85em;
+  font-weight: 600;
+  color: #555;
+}
+.folha-marca { color: #1e1b4b; white-space: nowrap; }
+.folha-titulo {
+  margin-top: .15em;
+  font-family: 'Playfair Display', Georgia, serif;
+  font-size: 2.1em;
+  font-weight: 900;
+  line-height: 1.15;
+  color: #1e1b4b;
+  overflow-wrap: anywhere;
+}
+.folha-quando { margin-top: .3em; font-size: 1.2em; }
+
+.folha-bloco { margin-top: 1.6em; }
+.folha-bloco[hidden] { display: none; }
+.folha-junto { break-inside: avoid; }
+.folha-secao {
+  margin-bottom: .35em;
+  font-family: 'Playfair Display', Georgia, serif;
+  font-size: 1.3em;
+  font-weight: 700;
+  color: #1e1b4b;
+  break-after: avoid;
+}
+
+.folha-musica {
+  display: flex;
+  align-items: center;
+  gap: .9em;
+  padding: .5em 0;
+  border-top: .75pt solid #ccc;
+  break-inside: avoid;
+}
+.folha-num {
+  flex: 0 0 1.4em;
+  font-size: 1.25em;
+  font-weight: 600;
+  text-align: center;
+  color: #1e1b4b;
+}
+.folha-musica-info { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.folha-musica-titulo { display: block; font-size: 1.15em; font-weight: 600; }
+.folha-musica-autor { display: block; font-size: .88em; color: #555; }
+.folha-tom { display: flex; align-items: center; gap: .6em; }
+.folha-tom-nome { font-size: .88em; color: #555; }
+.folha-tom-letra {
+  min-width: 2.5em;
+  padding: .15em .4em;
+  border: 1pt solid #1e1b4b;
+  border-radius: 4pt;
+  font-size: 1.1em;
+  font-weight: 600;
+  text-align: center;
+  color: #1e1b4b;
+}
+
+.folha-equipe { display: grid; grid-template-columns: 1fr 1fr; column-gap: 2em; }
+.folha-funcao {
+  display: flex;
+  gap: .8em;
+  padding: .5em 0;
+  border-top: .75pt solid #ccc;
+  break-inside: avoid;
+}
+.folha-funcao-nome { flex: 0 0 6.2em; color: #555; overflow-wrap: anywhere; }
+.folha-pessoas { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.folha-pessoas > span { display: block; }
+.folha-nota { margin-top: .5em; font-size: .88em; color: #555; }
+.folha-vazio { color: #555; }
+.folha-obs-texto {
+  padding: .7em .9em;
+  border: .75pt solid #ccc;
+  border-radius: 4pt;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+/* Margem zero tira a data e o endereço do site que o navegador põe nas
+   bordas; a margem do papel é o espaço interno da própria folha. */
+@page folha-escala { size: A4 portrait; margin: 0; }
+
+@media print {
+  .escala-inner { display: none !important; }
+  .tela-ativa > .folha-escala { display: block; page: folha-escala; }
+  body:has(.tela-ativa > .folha-escala) #demo-faixa { display: none; }
+}
+
 
 /* ───────────────────────────────────────────────────────────────────
    12. BAÚ DE ESCALAS (tela-escalas.js)
