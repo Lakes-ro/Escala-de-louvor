@@ -5,7 +5,7 @@
    ■ VERSÃO & NOMES DE CACHE
    Incrementar VERSAO_CACHE invalida e reconstrói todos os caches.
 ═══════════════════════════════════════════════════════════════════ */
-const VERSAO_CACHE = 'v38';
+const VERSAO_CACHE = 'v39';
 const CACHE_SHELL    = `7tom-shell-${VERSAO_CACHE}`;
 const CACHE_ASSETS   = `7tom-assets-${VERSAO_CACHE}`;
 const CACHE_FONTES   = `7tom-fontes-${VERSAO_CACHE}`;
@@ -45,6 +45,7 @@ const SHELL_OBRIGATORIO = [
   './cidades.js',
   './links-musica.js',
   './aparelho.js',
+  './olho-senha.js',
   './tela-dashboard.js',
   './tela-escalas.js',
   './tela-escala.js',
