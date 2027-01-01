@@ -21,6 +21,7 @@ import { DB }     from './db.js';
 import { Agenda } from './agenda.js';
 import { esc } from './seguranca.js';
 import { Cifras } from './cifras.js';
+import { htmlFolhaEscala } from './impressao-escala.js';
 import { EH_IOS } from './aparelho.js';
 
 const ID_TELA = 'tela-escala';
@@ -885,6 +886,12 @@ async function renderizar(params = {}) {
         ${podeConduzir ? htmlIndisponiveis(indisp, usuarios) : ''}
         ${htmlObservacoes(escala.observacoes, podeConduzir, escalaId)}
       </div>
+      ${htmlFolhaEscala({
+        escala, usuarios,
+        musicas:   musicasValidas,
+        alocacoes: alocacoesRaw,
+        tomDe:     (m) => _tomNaEscala(m, escala.tons),
+      })}
     `;
 
     tela.innerHTML = html;
