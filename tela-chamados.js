@@ -12,6 +12,8 @@
  *    (aberto → em andamento → resolvido).
  *  • A conta de administrador não aparece para ninguém: nas respostas,
  *    os líderes veem só "Suporte".
+ *  • Cada chamado chega ao administrador com a ficha de quem abriu, tirada
+ *    do cadastro pelo banco (CPF mascarado). Os líderes não recebem a ficha.
  *  Dados: funções api_chamados / api_chamado_* do banco (precisa de internet).
  * ═══════════════════════════════════════════════════════════════════
  */
@@ -32,6 +34,10 @@ const CATEGORIAS = Object.freeze({
   duvida:   'Dúvida',
   sugestao: 'Sugestão',
   outro:    'Outro',
+});
+
+const PAPEL = Object.freeze({
+  root: 'Administrador', diretor: 'Diretor de Louvor', associado: 'Associado', lider_banda: 'Líder de banda', musico: 'Músico', convidado: 'Convidado',
 });
 
 const STATUS = Object.freeze({
@@ -100,7 +106,7 @@ function htmlItem(c) {
   const ultima = c.mensagens?.[c.mensagens.length - 1];
   const aguardandoSuporte = ultima && !ultima.doSuporte && c.status !== 'resolvido';
   const quem = ehRoot()
-    ? `${esc(c.autorNome)}${c.igreja ? ` · ${esc(formatarPath(c.igreja))}` : ''}`
+    ? `${esc(c.autorNome)}${c.ficha ? ` · ${esc(PAPEL[c.ficha.papel] ?? c.ficha.papel)}` : ''}${c.igreja ? ` · ${esc(formatarPath(c.igreja))}` : ''}`
     : `Aberto por ${esc(c.autorNome)}`;
   return `
     <li>
@@ -242,6 +248,7 @@ function abrirModalNovo(tela) {
             <textarea id="mcn-texto" class="campo-input chamado-textarea" rows="5" maxlength="4000" required
               placeholder="Conte os detalhes. Nunca escreva senhas aqui."></textarea>
           </div>
+          <p class="campo-dica">Não precisa se apresentar: seu nome, igreja, CPF (mascarado), papel, instrumentos, última entrada e a equipe que você gerencia vão junto, só para o suporte.</p>
           <p id="mcn-erro" class="campo-erro" hidden role="alert"></p>
           <div class="modal-rodape">
             <button type="button" class="btn-secundario" data-fechar>Cancelar</button>
@@ -290,6 +297,31 @@ function htmlMensagens(c) {
     </li>`).join('');
 }
 
+/** Ficha de quem abriu (só o administrador recebe do banco). */
+function htmlFicha(c) {
+  if (!ehRoot()) return '';
+  const f = c.ficha;
+  if (!f) return `<p class="chamado-item-meta">A conta de ${esc(c.autorNome)} não existe mais no cadastro.</p>`;
+  const papel = (p) => esc(PAPEL[p] ?? p);
+  const g = f.gerencia;
+  const n = (v, um, varios) => `${v} ${v === 1 ? um : varios}`;
+  const linhas = [
+    ['Nome', esc(f.nome)],
+    ['Papel', papel(f.papel) + (f.outroPapel ? ` (também tem conta de ${papel(f.outroPapel)})` : '') + (f.ativo ? '' : ' · conta desativada')],
+    ['Igreja', esc(formatarPath(f.igreja))],
+    ['CPF', esc(f.cpfMascarado)],
+    ['Toca', f.instrumentos.length ? esc(f.instrumentos.join(', ')) : 'Nenhum instrumento no cadastro'],
+    g && ['Gerencia', `${n(g.equipe.length, 'pessoa', 'pessoas')}, ${n(g.escalas, 'escala futura', 'escalas futuras')} e ${n(g.eventos, 'evento futuro', 'eventos futuros')}`],
+    g?.equipe.length && ['Equipe', `<details><summary>Ver ${n(g.equipe.length, 'nome', 'nomes')}</summary>${g.equipe.map(p => `${esc(p.nome)} (${papel(p.papel)})`).join('<br>')}</details>`],
+    ['Última entrada', f.ultimoAcesso ? quando(f.ultimoAcesso) : 'nunca'],
+  ].filter(Boolean);
+  return `
+    <section class="chamado-ficha" aria-label="Quem abriu o chamado">
+      <h3>Quem abriu</h3>
+      <dl>${linhas.map(([t, v]) => `<div><dt>${t}</dt><dd>${v}</dd></div>`).join('')}</dl>
+    </section>`;
+}
+
 function htmlAcoesStatus(c) {
   const b = (status, rotulo) =>
     `<button class="btn-acao-pequeno" type="button" data-status="${status}">${rotulo}</button>`;
@@ -329,6 +361,7 @@ function abrirModalChamado(tela, id) {
         ${badgeStatus(ch.status)} ${esc(CATEGORIAS[ch.categoria] ?? ch.categoria)} ·
         aberto por ${esc(ch.autorNome)}${ch.igreja ? ` · ${esc(formatarPath(ch.igreja))}` : ''}
       </p>
+      ${htmlFicha(ch)}
       <ul class="chamado-conversa" role="list">${htmlMensagens(ch)}</ul>
       <form id="mc-form" novalidate>
         <label class="campo-label" for="mc-texto">${ehRoot() ? 'Responder como suporte' : 'Escrever ao suporte'}</label>

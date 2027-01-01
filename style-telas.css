@@ -1440,3 +1440,18 @@ body:has(.nav-inferior:not([hidden])) .area-toast {
   .gestao-resumo, .gestao-ferramentas { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .gestao-colunas { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--esp-6); align-items: start; }
 }
+
+/* Ficha de quem abriu o chamado (só o administrador vê) */
+.chamado-ficha {
+  margin: var(--esp-3) 0;
+  padding: var(--esp-3) var(--esp-4);
+  border: 1px solid var(--cor-borda-sutil);
+  border-radius: var(--raio-md);
+  font-size: var(--texto-sm);
+}
+.chamado-ficha h3 { margin: 0 0 var(--esp-2); font-size: var(--texto-sm); color: var(--cor-texto-principal); }
+.chamado-ficha dl { margin: 0; display: grid; gap: var(--esp-1); }
+.chamado-ficha dl > div { display: grid; grid-template-columns: 7.5rem minmax(0, 1fr); gap: var(--esp-2); }
+.chamado-ficha dt { color: var(--cor-texto-secundario); }
+.chamado-ficha dd { margin: 0; color: var(--cor-texto-principal); overflow-wrap: anywhere; }
+.chamado-ficha summary { cursor: pointer; color: var(--cor-info); }
