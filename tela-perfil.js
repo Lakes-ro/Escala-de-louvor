@@ -85,7 +85,8 @@ function formatarCPF(cpf = '') {
    ■ CONSTRUTORES HTML
 ═══════════════════════════════════════════════════════════════════ */
 function htmlCabecalhoPerfil(usuario) {
-const papel = NOME_PAPEL[usuario.funcao_id ?? usuario.papel] ?? usuario.funcao_id ?? usuario.papel ?? '';  const instrs = (usuario.instrumentos ?? []).join(' · ') || 'Nenhum cadastrado';
+  const papel = NOME_PAPEL[usuario.funcao_id ?? usuario.papel] ?? usuario.funcao_id ?? usuario.papel ?? '';
+  const instrs = (usuario.instrumentos ?? []).join(' · ') || 'Nenhum cadastrado';
   const ehRoot = usuario.funcao_id === 'root' || usuario.papel === 'root';
 
   return `
@@ -103,6 +104,7 @@ const papel = NOME_PAPEL[usuario.funcao_id ?? usuario.papel] ?? usuario.funcao_i
       </div>
     </div>
 
+    ${ehRoot ? '' : `
     <div class="perfil-card">
       <div class="perfil-card-linha">
         <span class="perfil-card-rotulo">Instrumentos</span>
@@ -112,7 +114,7 @@ const papel = NOME_PAPEL[usuario.funcao_id ?? usuario.papel] ?? usuario.funcao_i
         <span class="perfil-card-rotulo">Papel</span>
         <span class="perfil-card-valor">${papel}</span>
       </div>
-    </div>
+    </div>`}
   `;
 }
 
@@ -124,7 +126,7 @@ function htmlAcoesRapidas(ehRoot) {
         <span class="perfil-acao-icone">${IC.editar}</span>
         <span class="perfil-acao-texto">
           <strong>Editar perfil</strong>
-          <span>Alterar nome e instrumentos</span>
+          <span>${ehRoot ? 'Alterar nome' : 'Alterar nome e instrumentos'}</span>
         </span>
         ${IC.seta}
       </button>
@@ -309,6 +311,7 @@ function htmlFormEdicao(usuario) {
               autocomplete="name" />
           </div>
 
+          ${usuario.funcao_id === 'root' ? '' : `
           <div class="campo-grupo">
             <span class="campo-label">Instrumentos</span>
             <div class="checkbox-grupo" role="group" aria-label="Meus instrumentos">
@@ -320,7 +323,7 @@ function htmlFormEdicao(usuario) {
                 </label>
               `).join('')}
             </div>
-          </div>
+          </div>`}
 
           <div class="modal-rodape">
             <button type="button" class="btn-secundario"
@@ -401,12 +404,14 @@ const usuarioFinal = {
     const minhasIndisp = (await DB.indisponiveis.listar().catch(() => []))
       .filter(i => i.cpf === sessao.cpf && i.dataISO >= hojeISO);
 
+    // O administrador é o suporte, não toca: sem datas em que não pode nem histórico de escalas.
+    const ehRoot = usuarioFinal.funcao_id === 'root';
+
     tela.innerHTML = `
       <div class="inner-page perfil-inner">
         ${htmlCabecalhoPerfil(usuarioFinal)}
-        ${htmlAcoesRapidas(usuarioFinal.funcao_id === 'root')}
-        ${htmlIndisponibilidade(minhasIndisp)}
-        ${htmlHistoricoParticipacoes(alocacoes, escalas)}
+        ${htmlAcoesRapidas(ehRoot)}
+        ${ehRoot ? '' : htmlIndisponibilidade(minhasIndisp) + htmlHistoricoParticipacoes(alocacoes, escalas)}
       </div>
     `;
 
@@ -534,8 +539,8 @@ function _abrirModalEdicao(tela, usuario) {
     const nome = (fd.get('nome') ?? '').trim();
     if (!nome) { form.querySelector('#fp-nome')?.focus(); return; }
 
-    const instrumentos = [...form.querySelectorAll('[name="instrumento"]:checked')]
-      .map(cb => cb.value);
+    const instrumentos = usuario.funcao_id === 'root' ? (usuario.instrumentos ?? [])
+      : [...form.querySelectorAll('[name="instrumento"]:checked')].map(cb => cb.value);
 
     const btn = document.getElementById('btn-salvar-perfil');
     if (btn) { btn.disabled = true; btn.textContent = 'Salvando…'; }

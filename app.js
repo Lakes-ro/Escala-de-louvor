@@ -305,8 +305,14 @@ const ModuloNavBar = (() => {
       btn.addEventListener('click', () => Router.navegar(btn.dataset.navRota));
     });
     document.addEventListener('7tom:rota-entrada', ev => {
+      // O administrador não é escalado: no lugar de Escalas e Eventos ele tem Chamados e Equipe.
+      const adm  = Auth.ehAdministrador();
+      const rota = adm && ev.detail.rota === 'acessos' ? 'equipe' : ev.detail.rota;
+      document.querySelectorAll('[data-nav-para]').forEach(btn => {
+        btn.hidden = (btn.dataset.navPara === 'administrador') !== adm;
+      });
       document.querySelectorAll('[data-nav-rota]').forEach(btn => {
-        const ativo = btn.dataset.navRota === ev.detail.rota;
+        const ativo = btn.dataset.navRota === rota;
         btn.classList.toggle('nav-ativo', ativo);
         btn.setAttribute('aria-current', ativo ? 'page' : 'false');
       });

@@ -2,6 +2,7 @@
 
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/+esm';
 import { EM_DEMO, chaveLocal } from './demo-modo.js';
+import { conferirResposta, ligarRegistroDeFalhas } from './falhas.js';
 
 const SUPABASE_URL = 'https://cymgsrlhoymaclvnhsed.supabase.co';
 const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImN5bWdzcmxob3ltYWNsdm5oc2VkIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Njg3MjIzODAsImV4cCI6MjA4NDI5ODM4MH0.OPXpO9-LGRjaG_xWMWY744jxTjb8pShYePOlHKQEvrw';
@@ -93,6 +94,7 @@ async function _api(nome, args) {
     _esquecerSessao();
     try { document.dispatchEvent(new CustomEvent('7tom:sessao-expirada')); } catch { /* fora do navegador */ }
   }
+  conferirResposta(nome, r);
   return r;
 }
 
@@ -465,6 +467,16 @@ export async function salvarAgendaIgreja(cultos) {
   if (!r.error) _invalidarLeitura();
   return r;
 }
+
+/* ── Painel de gestão (só administrador) e registro de falhas ─────── */
+export const carregarPainelGestao = () => _api('api_painel_gestao', { token_input: _token });
+export const resolverFalhas = (ids) => _api('api_resolver_falhas', { token_input: _token, ids_input: ids });
+
+ligarRegistroDeFalhas({
+  uid: () => (_token ? _eu?.uid ?? null : null),
+  // Direto no cliente, e não por _api(): uma falha ao registrar não pode virar outra falha.
+  enviar: async (falhas) => !(await _cliente.rpc('api_registrar_falhas', { token_input: _token, falhas_input: falhas })).error,
+});
 
 /* ── Chamados de suporte (líderes abrem, administrador responde) ───── */
 export const listarChamados = () => _api('api_chamados', { token_input: _token });

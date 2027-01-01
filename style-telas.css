@@ -1331,3 +1331,112 @@ body:has(.nav-inferior:not([hidden])) .area-toast {
   text-align: center;
   text-decoration: none;
 }
+
+
+/* ═══════════════════════════════════════════════════════════════════
+   PAINEL DE GESTÃO DO ADMINISTRADOR (tela-gestao.js)
+═══════════════════════════════════════════════════════════════════ */
+.nav-btn[hidden] { display: none; }
+
+.gestao-topo {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--esp-3);
+  margin-bottom: var(--esp-4);
+}
+.gestao-titulo {
+  font-family: var(--fonte-display);
+  font-size: var(--texto-2xl);
+  color: var(--cor-texto-principal);
+}
+.gestao-resumo { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.gestao-card { text-align: left; font: inherit; cursor: pointer; }
+@media (hover: hover) {
+  .gestao-card:hover, .gestao-ferramenta:hover, .gestao-parte > summary:hover { background-color: var(--cor-hover); }
+}
+.gestao-secao { margin-bottom: var(--esp-6); scroll-margin-top: var(--esp-3); }
+.gestao-caixa {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background-color: var(--cor-superfice);
+  border: 1px solid var(--cor-borda-sutil);
+  border-radius: var(--raio-lg);
+}
+.gestao-item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-1);
+  padding: var(--esp-3) var(--esp-4);
+  font-size: var(--texto-sm);
+  color: var(--cor-texto-principal);
+}
+.gestao-item + .gestao-item, .gestao-parte + .gestao-parte { border-top: 1px solid var(--cor-borda-sutil); }
+.gestao-item .badge, .gestao-parte .badge { flex-shrink: 0; }
+.gestao-item .chamado-item-topo { flex-wrap: wrap; gap: var(--esp-1) var(--esp-3); }
+.gestao-avisos { display: flex; flex-wrap: wrap; gap: var(--esp-1); }
+.gestao-ok {
+  margin: 0;
+  padding: var(--esp-3) 0;
+  font-size: var(--texto-sm);
+  color: var(--cor-texto-secundario);
+}
+.gestao-pista { color: var(--cor-erro); }
+
+.gestao-parte > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--esp-3);
+  min-height: var(--toque-min);
+  padding: var(--esp-3) var(--esp-4);
+  font-size: var(--texto-sm);
+  color: var(--cor-texto-principal);
+  cursor: pointer;
+  list-style: none;
+}
+.gestao-parte > summary::-webkit-details-marker { display: none; }
+.gestao-parte > summary::after {
+  content: '';
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  border: solid var(--cor-texto-terciario);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+.gestao-parte[open] > summary::after { transform: rotate(-135deg); }
+.gestao-parte-nome { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.gestao-falhas { list-style: none; margin: 0; padding: 0 var(--esp-4); background-color: var(--cor-fundo-alt); }
+.gestao-falha { display: flex; flex-direction: column; gap: var(--esp-2); padding: var(--esp-4) 0; }
+.gestao-falha + .gestao-falha { border-top: 1px solid var(--cor-borda); }
+.gestao-falha-msg { font-size: var(--texto-sm); color: var(--cor-texto-principal); overflow-wrap: anywhere; }
+.gestao-falha-ref { font-size: var(--texto-xs); color: var(--cor-texto-secundario); overflow-wrap: anywhere; }
+.gestao-falha-pessoas { list-style: none; margin: 0; padding: 0; font-size: var(--texto-xs); color: var(--cor-texto-secundario); }
+.gestao-falha-acoes { display: flex; flex-wrap: wrap; gap: var(--esp-2); }
+
+.gestao-link { display: inline; min-height: 0; padding: 0; font-size: inherit; }
+.gestao-ferramentas { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--esp-3); }
+.gestao-ferramenta {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-1);
+  padding: var(--esp-4);
+  text-align: left;
+  font: inherit;
+  font-size: var(--texto-sm);
+  color: var(--cor-texto-principal);
+  background-color: var(--cor-superfice);
+  border: 1px solid var(--cor-borda-sutil);
+  border-radius: var(--raio-lg);
+  cursor: pointer;
+}
+.gestao-ferramenta span { font-size: var(--texto-xs); color: var(--cor-texto-secundario); }
+
+@media (min-width: 900px) {
+  .gestao.inner-page { max-width: 1080px; }
+  .gestao-resumo, .gestao-ferramentas { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .gestao-colunas { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--esp-6); align-items: start; }
+}

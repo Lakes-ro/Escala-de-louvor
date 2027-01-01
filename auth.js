@@ -500,13 +500,18 @@ function ehLiderBanda() {
   return (_sessaoAtual?.funcao_id ?? _sessaoAtual?.papel) === 'lider_banda';
 }
 
+/** Administrador (root): é o suporte do sistema, não toca nem é escalado. */
+function ehAdministrador() {
+  return (_sessaoAtual?.funcao_id ?? _sessaoAtual?.papel) === 'root';
+}
+
 function ehMesmoUsuario(cpf) { return _sessaoAtual?.cpf === cpf; }
 function ultimoCPF()         { return localStorage.getItem(CHAVE_ULTIMO_CPF); }
 
 export const Auth = {
   init, entrar, sair, conferirSessao: conferirSessaoRemota, concluirOnboarding, trocarSenha, editarPerfil, criarUsuario, excluirUsuario,
   definirStatusMembro, editarUsuario,
-  podeGerenciar, ehLiderBanda, ehMesmoUsuario, ultimoCPF,
+  podeGerenciar, ehLiderBanda, ehAdministrador, ehMesmoUsuario, ultimoCPF,
   get usuario() { return _sessaoAtual ? { ..._sessaoAtual } : null; },
   get logado()  { return _sessaoAtual !== null; },
 };

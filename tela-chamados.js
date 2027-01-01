@@ -207,6 +207,10 @@ async function renderizar() {
     const item = ev.target.closest('[data-chamado]');
     if (item) abrirModalChamado(tela, Number(item.dataset.chamado));
   });
+
+  // Veio do painel de gestão tocando num chamado: já abre a conversa.
+  const { id } = Router.parametros;
+  if (id) abrirModalChamado(tela, Number(id));
 }
 
 /* ═══════════════════════════════════════════════════════════════════

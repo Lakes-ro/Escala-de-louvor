@@ -332,7 +332,22 @@
       </svg>
       <span class="nav-label">Início</span>
     </button>
-    <button class="nav-btn" type="button" data-nav-rota="escalas" aria-label="Escalas">
+    <button class="nav-btn" type="button" data-nav-rota="suporte" data-nav-para="administrador" aria-label="Chamados" hidden>
+      <svg class="nav-icone" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+      </svg>
+      <span class="nav-label">Chamados</span>
+    </button>
+    <button class="nav-btn" type="button" data-nav-rota="equipe" data-nav-para="administrador" aria-label="Equipe" hidden>
+      <svg class="nav-icone" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>
+        <circle cx="9" cy="7" r="4"/>
+        <path d="M23 21v-2a4 4 0 0 0-3-3.87"/>
+        <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
+      </svg>
+      <span class="nav-label">Equipe</span>
+    </button>
+    <button class="nav-btn" type="button" data-nav-rota="escalas" data-nav-para="equipe" aria-label="Escalas">
       <svg class="nav-icone" viewBox="0 0 24 24" fill="none" aria-hidden="true">
         <rect x="3" y="4" width="18" height="18" rx="2"/>
         <line x1="16" y1="2" x2="16" y2="6"/>
@@ -349,7 +364,7 @@
       </svg>
       <span class="nav-label">Músicas</span>
     </button>
-    <button class="nav-btn" type="button" data-nav-rota="eventos" aria-label="Eventos">
+    <button class="nav-btn" type="button" data-nav-rota="eventos" data-nav-para="equipe" aria-label="Eventos">
       <svg class="nav-icone" viewBox="0 0 24 24" fill="none" aria-hidden="true">
         <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
       </svg>

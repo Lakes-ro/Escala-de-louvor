@@ -464,6 +464,12 @@ async function renderizar({ silencioso = false } = {}) {
     return;
   }
 
+  // O administrador é o suporte do sistema: no lugar da agenda de músico, vê o painel de gestão.
+  if (Auth.ehAdministrador()) {
+    const gestao = await import('./tela-gestao.js');
+    return gestao.renderizar(tela, { silencioso });
+  }
+
   // Estado de carregamento (com dados novos do servidor, o painel atual fica até o novo estar pronto)
   if (!silencioso) tela.innerHTML = `
     <div class="dash-carregando" role="status" aria-live="polite">
