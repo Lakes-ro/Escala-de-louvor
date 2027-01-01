@@ -1,13 +1,14 @@
 'use strict';
 
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/+esm';
+import { EM_DEMO, chaveLocal } from './demo-modo.js';
 
 const SUPABASE_URL = 'https://cymgsrlhoymaclvnhsed.supabase.co';
 const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImN5bWdzcmxob3ltYWNsdm5oc2VkIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Njg3MjIzODAsImV4cCI6MjA4NDI5ODM4MH0.OPXpO9-LGRjaG_xWMWY744jxTjb8pShYePOlHKQEvrw';
 
 // Singleton — evita múltiplas instâncias do GoTrueClient
 const _chave = '__7tom_supabase__';
-if (!globalThis[_chave]) {
+if (!EM_DEMO && !globalThis[_chave]) {
   globalThis[_chave] = createClient(SUPABASE_URL, SUPABASE_KEY, {
     auth: {
       storageKey: '7tom-auth',
@@ -16,7 +17,14 @@ if (!globalThis[_chave]) {
   });
 }
 
-const _cliente = globalThis[_chave];
+/* Modo demonstração: o cliente real nem é criado. Quem responde é o servidor
+   fictício, neste aparelho; não há caminho daqui para o banco de produção. */
+const _clienteDemo = {
+  rpc:  async (nome, args) => (await import('./demo-servidor.js')).rpc(nome, args),
+  from: () => { throw new Error('Não disponível na demonstração.'); },
+};
+
+const _cliente = EM_DEMO ? _clienteDemo : globalThis[_chave];
 
 /* ═══════════════════════════════════════════════════════════════════
    ■ PONTE PARA A API v2 DO BANCO (out/2026)
@@ -33,8 +41,8 @@ const _cliente = globalThis[_chave];
    outros. `_uidDe()` / `_chaveDe()` fazem a conversão.
 ═══════════════════════════════════════════════════════════════════ */
 
-const CHAVE_TOKEN = '7tom:token';
-const CHAVE_EU    = '7tom:eu';
+const CHAVE_TOKEN = chaveLocal('7tom:token');
+const CHAVE_EU    = chaveLocal('7tom:eu');
 
 /* A sessão fica no aparelho (localStorage) para o app abrir offline no culto
    mesmo depois de o celular fechar o app. O servidor continua decidindo se

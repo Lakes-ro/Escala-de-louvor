@@ -87,11 +87,12 @@
 
 import { supabase, listarIndisponiveis, definirIndisponibilidade, definirTomEscala, listarAlteracoesBanda,
          obterAgendaIgreja, salvarAgendaIgreja } from './db-supabase.js';
+import { EM_DEMO, NOME_BANCO_DEMO } from './demo-modo.js';
 
 /* ═══════════════════════════════════════════════════════════════════
    ■ CONFIGURAÇÃO DO BANCO
 ═══════════════════════════════════════════════════════════════════ */
-const NOME_BANCO   = '7tom-db';
+const NOME_BANCO   = EM_DEMO ? NOME_BANCO_DEMO : '7tom-db';
 const VERSAO_BANCO = 1;
 
 /** Dias que escalas/eventos passados ficam no aparelho (mesmo prazo do "Histórico" do Baú). */

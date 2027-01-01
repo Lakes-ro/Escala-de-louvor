@@ -412,6 +412,17 @@ function htmlAtalhos(podeGerenciar) {
     });
   }
 
+  // A rota só existe na demonstração (ver demo-painel.js).
+  if (podeGerenciar && Router.ROTAS.has('geral')) {
+    atalhos.unshift({
+      id:    'atalho-geral',
+      rota:  'geral',
+      icone: ICONES.equipe,
+      label: 'Visão geral',
+      desc:  'Bandas, instrumentos e pendências',
+    });
+  }
+
   const botoesHTML = atalhos.map(a => `
     <button
       id="${a.id}"

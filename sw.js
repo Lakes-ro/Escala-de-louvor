@@ -5,7 +5,7 @@
    ■ VERSÃO & NOMES DE CACHE
    Incrementar VERSAO_CACHE invalida e reconstrói todos os caches.
 ═══════════════════════════════════════════════════════════════════ */
-const VERSAO_CACHE = 'v29';
+const VERSAO_CACHE = 'v30';
 const CACHE_SHELL    = `7tom-shell-${VERSAO_CACHE}`;
 const CACHE_ASSETS   = `7tom-assets-${VERSAO_CACHE}`;
 const CACHE_FONTES   = `7tom-fontes-${VERSAO_CACHE}`;
@@ -51,6 +51,12 @@ const SHELL_OBRIGATORIO = [
   './tela-chamados.js',
   './tela-eventos.js',
   './tela-perfil.js',
+  './demo-modo.js',
+  './demo-dados.js',
+  './demo-servidor.js',
+  './demo-painel.js',
+  './demo-geral.js',
+  './demo.css',
 ];
 
 /* Assets opcionais — falha não impede a instalação */
@@ -58,6 +64,7 @@ const ASSETS_OPCIONAIS = [
   './dropdown.js',
   './analise-audio.js',
   './analise-worker.js',
+  './demo-partitura.pdf',
   './apple-touch-icon.png',
   './icon-192.png',
   './icon-512.png',

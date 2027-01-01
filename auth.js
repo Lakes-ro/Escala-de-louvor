@@ -41,9 +41,10 @@
 import { supabase, encerrarSessaoRemota, temSessaoRemota, conferirSessaoRemota } from './db-supabase.js';
 import { Router }   from './router.js';
 import { DB }       from './db.js';
+import { EM_DEMO, UID_CONTA_DEMO, chaveLocal, entrarNaDemo, sairDaDemo } from './demo-modo.js';
 
-const CHAVE_SESSAO     = '7tom:sessao';
-const CHAVE_ULTIMO_CPF = '7tom:ultimo-cpf';
+const CHAVE_SESSAO     = chaveLocal('7tom:sessao');
+const CHAVE_ULTIMO_CPF = chaveLocal('7tom:ultimo-cpf');
 
 const PAPEIS_GESTAO = new Set(['lider', 'diretor', 'associado', 'root']);
 
@@ -139,6 +140,12 @@ async function entrar(cpf, senha) {
 
   if (data[0].ativo === false) {
     return { ok: false, erro: 'Sua conta foi desativada. Fale com a liderança da equipe.' };
+  }
+
+  // A Conta Demonstração nunca abre os dados reais: encerra a sessão dela e abre a demonstração.
+  if (!EM_DEMO && data[0].uid === UID_CONTA_DEMO) {
+    await encerrarSessaoRemota();
+    return entrarNaDemo() ? { ok: true, demo: true } : { ok: false, erro: 'Este navegador não permite abrir a demonstração.' };
   }
 
   // Aparelho compartilhado: apaga o que tenha sobrado de outra conta antes de abrir o painel.
@@ -258,6 +265,7 @@ async function editarUsuario(cpfAlvo, campos, senhaAdminConfirmacao) {
 }
 
 function sair() {
+  if (EM_DEMO) { sairDaDemo(); return; }
   const saindo = _sessaoAtual;
   limparSessao();
   encerrarSessaoRemota();
