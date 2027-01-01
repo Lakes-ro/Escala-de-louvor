@@ -12,7 +12,7 @@
 'use strict';
 
 import { chaveLocal } from './demo-modo.js';
-import { criarBase, hojeISO, IGREJA } from './demo-dados.js';
+import { criarBase, hojeISO, IGREJA, VERSAO_BASE } from './demo-dados.js';
 
 const CHAVE_ESTADO = chaveLocal('estado');
 const PADRAO = ['sabado-manha', 'domingo-noite', 'quarta-noite', 'ensaio-sexta'];
@@ -22,8 +22,8 @@ let _b = null;
 function base() {
   if (_b) return _b;
   try { _b = JSON.parse(localStorage.getItem(CHAVE_ESTADO) || 'null'); } catch { _b = null; }
-  // As datas são relativas a hoje: base de outro dia é refeita.
-  if (_b?.criadaEm !== hojeISO()) { _b = criarBase(); gravar(); }
+  // As datas são relativas a hoje: base de outro dia, ou de outra versão, é refeita.
+  if (_b?.criadaEm !== hojeISO() || _b.versao !== VERSAO_BASE) { _b = criarBase(); gravar(); }
   return _b;
 }
 function gravar() {

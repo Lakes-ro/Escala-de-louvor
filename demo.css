@@ -69,6 +69,9 @@
 .demo-guia-corpo > p { margin-top: var(--esp-2); color: var(--cor-texto-secundario); }
 .demo-guia-corpo ul { padding-left: var(--esp-5); }
 .demo-guia-corpo ul li { margin-bottom: var(--esp-2); }
+.demo-guia-corpo ul.demo-checklist { list-style: none; padding: 0; }
+.demo-checklist label { display: flex; align-items: center; gap: var(--esp-3); min-height: var(--toque-min); cursor: pointer; }
+.demo-checklist input { flex-shrink: 0; width: 20px; height: 20px; accent-color: var(--cor-marca-secundaria); }
 .demo-guia-corpo ol { padding-left: var(--esp-6); }
 .demo-guia-corpo ol li { border-bottom: 1px solid var(--cor-borda-sutil); }
 .demo-guia-corpo ol button {
@@ -119,6 +122,8 @@ body.demo-em-tour .tela.tela-ativa { padding-bottom: 340px !important; scroll-pa
 .geral-lista div { display: flex; flex-direction: column; min-width: 0; }
 .geral-lista strong { font-size: var(--texto-sm); }
 .geral-lista span { font-size: var(--texto-xs); color: var(--cor-texto-secundario); }
+.geral-lista .geral-ajuda { color: var(--cor-sucesso); }
+.geral-lista .geral-aviso { color: var(--cor-erro); font-weight: 700; }
 .geral .btn-link { min-height: var(--toque-min); padding-inline: var(--esp-2); flex-shrink: 0; }
 .geral-tabela { overflow-x: auto; }
 .geral-tabela table { width: 100%; border-collapse: collapse; font-size: var(--texto-xs); }

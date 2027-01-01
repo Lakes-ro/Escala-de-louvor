@@ -12,7 +12,7 @@ import { DB }     from './db.js';
 import { Router } from './router.js';
 import { Agenda } from './agenda.js';
 import { esc }    from './seguranca.js';
-import { sairDaDemo }  from './demo-modo.js';
+import { sairDaDemo, chaveLocal }  from './demo-modo.js';
 import { resetarBase } from './demo-servidor.js';
 import { PERFIS, IGREJA } from './demo-dados.js';
 import { TelaGeral }   from './demo-geral.js';
@@ -145,10 +145,29 @@ const PASSOS = [
   { perfil: 'lider', rota: 'dashboard', alvo: '[aria-labelledby="titulo-alteracoes-banda"]', titulo: 'O líder geral fica sabendo',
     texto: 'O que o líder de banda mudou aparece no início do líder geral, com data e hora.' },
   { perfil: 'lider', rota: 'geral', alvo: '#geral-pendencias', titulo: 'O que precisa de atenção',
-    texto: 'A visão geral reúne as pendências: culto sem escala, sem música, instrumento faltando ou alguém escalado que avisou que não pode.' },
+    texto: 'A visão geral reúne as pendências: culto sem escala, sem música, instrumento faltando ou alguém escalado que avisou que não pode. Ela já mostra quem está livre para cobrir.' },
+  { perfil: 'lider', rota: 'geral', alvo: '#geral-conflitos', titulo: 'Conflitos de horário',
+    texto: 'Quem está escalado em um culto e confirmou outro compromisso na mesma hora aparece aqui. Conta como conflito começar com menos de duas horas de diferença.' },
+  { perfil: 'lider', rota: 'geral', alvo: '#geral-congresso', titulo: 'Congresso',
+    texto: 'Cada bloco do congresso tem hora, palco e quem confirmou. O que falta para a banda do palco ficar completa aparece em vermelho.' },
   { perfil: 'lider', rota: 'geral', alvo: '#geral-relatorios', titulo: 'Relatórios',
-    texto: 'Imprima a visão geral ou baixe a planilha, com uma aba para cada assunto: cultos, os dias de cada pessoa, músicas e participação. Cada escala também pode ser impressa ou enviada pelo WhatsApp.' },
+    texto: 'Imprima a visão geral ou baixe a planilha, com uma aba para cada assunto: cultos, os dias de cada pessoa, eventos e congresso, músicas e participação. Cada escala também pode ser impressa ou enviada pelo WhatsApp.' },
 ];
+
+/** O id é o que fica guardado: o texto pode mudar sem desmarcar o item. */
+const CHECKLIST = {
+  'Antes da reunião': [
+    ['aberto', 'Abri a demonstração com internet no aparelho que vou usar'], ['reset', 'Resetei os dados da demo'],
+    ['tour', 'Fiz o tour inteiro uma vez'], ['tela', 'Testei o aparelho na TV ou no projetor'], ['bateria', 'Aparelho carregado e notificações silenciadas'],
+  ],
+  'Durante a reunião': [
+    ['visoes', 'Mostrei as três visões: líder geral, líder de banda e músico'], ['cifra', 'Abri a cifra no tom da escala'],
+    ['resposta', 'Respondi a um convite como músico e mostrei no líder geral'], ['conflito', 'Mostrei os conflitos e quem pode cobrir'],
+    ['congresso', 'Mostrei o congresso'], ['planilha', 'Baixei a planilha'], ['opiniao', 'Perguntei o que falta para a realidade dele'],
+  ],
+};
+const CHAVE_CHECKLIST = chaveLocal('checklist');
+const lerChecklist = () => { try { return JSON.parse(localStorage.getItem(CHAVE_CHECKLIST)) ?? []; } catch { return []; } };
 
 let guia = null;
 
@@ -175,12 +194,25 @@ function criarGuia() {
       <h3>Alguém precisa fazer</h3>
       ${lista(['Cadastrar as pessoas e definir o papel de cada uma', 'Criar a escala, escolher músicas e escalar a equipe', 'Cadastrar cifras e links de partitura',
         'Marcar as datas em que não pode tocar', 'Responder aos convites de ensaio extra e evento', 'Avisar a equipe no grupo, pelo botão do WhatsApp'])}
-      <h3>Para a apresentação</h3>
-      ${lista(['O Líder geral desta demonstração usa o papel Diretor de Louvor do sistema.', 'A tela Visão geral existe só nesta demonstração, por enquanto.',
+      <h3>Checklist da apresentação</h3>
+      ${Object.entries(CHECKLIST).map(([grupo, itens]) => `<p>${grupo}</p>
+        <ul class="demo-checklist">${itens.map(([id, texto]) => `<li><label><input type="checkbox" data-item="${id}"><span>${texto}</span></label></li>`).join('')}</ul>`).join('')}
+      <h3>Bom saber antes</h3>
+      ${lista(['O Líder geral desta demonstração usa o papel Diretor de Louvor do sistema.',
+        'A tela Visão geral, com conflitos, substitutos, congresso e planilha, existe só nesta demonstração, por enquanto.',
+        'O sistema ainda não tem chamada de presença no dia, histórico de faltas e atrasos, hospedagem, transporte nem credenciamento.',
         'Quando o sistema pedir sua senha para confirmar, digite qualquer coisa.', 'Para cadastrar alguém, use o CPF de teste 111.444.777-35.',
         'Tudo o que você mudar fica neste aparelho. Ao sair da demo, é apagado.'])}
     </div>`;
   document.body.appendChild(guia);
+  const caixas = [...guia.querySelectorAll('[data-item]')];
+  const feitos = lerChecklist();
+  caixas.forEach(c => {
+    c.checked = feitos.includes(c.dataset.item);
+    c.addEventListener('change', () => {
+      try { localStorage.setItem(CHAVE_CHECKLIST, JSON.stringify(caixas.filter(x => x.checked).map(x => x.dataset.item))); } catch { /* vale só até recarregar */ }
+    });
+  });
   guia.querySelector('#demo-guia-fechar').addEventListener('click', () => alternarGuia(false));
   guia.querySelector('#demo-tour-iniciar').addEventListener('click', () => irPara(0));
   guia.querySelectorAll('[data-passo]').forEach(b => b.addEventListener('click', () => irPara(Number(b.dataset.passo))));

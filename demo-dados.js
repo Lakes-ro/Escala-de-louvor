@@ -9,6 +9,8 @@
 'use strict';
 
 export const IGREJA = 'demo.igreja_central';
+/** Aumentar ao mudar os dados: quem já abriu a demonstração recebe a base nova. */
+export const VERSAO_BASE = 2;
 
 /** Visões do seletor. O CPF é só a chave local: nenhum deles é um CPF válido. */
 export const PERFIS = Object.freeze({
@@ -231,16 +233,24 @@ export function criarBase() {
   );
 
   const resp = (lista) => lista.map(([p, status, mensagem = '']) => ({ uid: uid(p), status, mensagem }));
+  /* Datas contadas do próximo sábado, para os conflitos caírem sempre no mesmo lugar. */
+  const evento = (id, tipo, titulo, dias, horaInicio, local, descricao, respostas, extra = {}) =>
+    ({ id, tipo, titulo, dataISO: diaDe(dias), horaInicio, local, descricao, aberto: true, criadorUid: uid('helena'), respostas: resp(respostas), ...extra });
+  const sim = (...pessoas) => pessoas.map(p => [p, 'confirmado']);
   const eventos = [
-    { id: 1, tipo: 'ensaio-extra', titulo: 'Ensaio geral de vozes', dataISO: _iso(_dia(hoje, 5)), horaInicio: '19:30',
-      local: 'Sala de música', descricao: 'Ensaio das três bandas juntas, só vozes. Trazer a letra de "Um Só Coração".', aberto: true, criadorUid: uid('helena'),
-      respostas: resp([['marcos', 'confirmado'], ['sara', 'confirmado'], ['camila', 'confirmado'], ['debora', 'talvez', 'Saio do trabalho às 19h'], ['daniel', 'nao-posso', 'Estarei viajando']]) },
-    { id: 2, tipo: 'evento-especial', titulo: 'Programa musical da primavera', dataISO: _iso(_dia(hoje, 17)), horaInicio: '18:00',
-      local: 'Templo principal', descricao: 'Programa especial aberto à comunidade. Precisamos de cordas e de duas pessoas no som.', aberto: true, criadorUid: uid('helena'),
-      respostas: resp([['bianca', 'confirmado', 'Posso levar mais uma violinista'], ['rute', 'confirmado'], ['esther', 'confirmado'], ['lucas', 'talvez'], ['otavio', 'confirmado']]) },
-    { id: 3, tipo: 'ensaio-extra', titulo: 'Ensaio do grupo jovem', dataISO: _iso(_dia(hoje, 9)), horaInicio: '16:00',
-      local: 'Auditório', descricao: '', aberto: false, criadorUid: uid('renato'),
-      respostas: resp([['julia', 'confirmado'], ['tiago', 'confirmado'], ['paulo', 'confirmado']]) },
+    evento(1, 'ensaio-extra', 'Ensaio geral de vozes', 3, '19:30', 'Sala de música',
+      'Ensaio das três bandas juntas, só vozes. Trazer a letra de "Um Só Coração".',
+      [...sim('marcos', 'sara', 'camila'), ['debora', 'talvez', 'Saio do trabalho às 19h'], ['daniel', 'nao-posso', 'Estarei viajando']]),
+    evento(3, 'ensaio-extra', 'Ensaio do grupo jovem', 7, '16:00', 'Auditório', '', sim('julia', 'tiago', 'paulo'), { aberto: false, criadorUid: uid('renato') }),
+    // Congresso: cada bloco é um evento. Lucas confirmou dois blocos juntos; Paulo e Sara têm culto na hora do encerramento.
+    evento(4, 'evento-especial', 'Congresso de Louvor · Abertura', 14, '15:00', 'Palco principal',
+      'Chegar às 14h para passar o som. Músicas: "Firme na Promessa", "Um Só Coração".', sim('priscila', 'lucas', 'andre', 'felipe', 'camila')),
+    evento(5, 'evento-especial', 'Congresso de Louvor · Oficina de instrumentos', 14, '15:30', 'Sala 2',
+      'Cada um traz seu instrumento. Cordas e sopros começam juntos.', [...sim('lucas', 'otavio', 'bianca'), ['esther', 'talvez']]),
+    evento(6, 'evento-especial', 'Congresso de Louvor · Noite de louvor', 14, '19:00', 'Palco principal',
+      'Chegar às 18h. As três bandas cantam juntas a última música.', sim('gustavo', 'rute', 'esther', 'mateus', 'debora')),
+    evento(7, 'evento-especial', 'Congresso de Louvor · Encerramento', 15, '18:30', 'Palco principal',
+      'Chegar às 17h30.', [...sim('priscila', 'felipe', 'camila', 'paulo', 'sara'), ['daniel', 'nao-posso', 'Estou no culto de domingo']]),
   ];
 
   const proxSabado = escalas.find(e => e.dataISO === _iso(sabado) && e.tipoCulto === 'sabado-manha');
@@ -263,5 +273,5 @@ export function criarBase() {
     ],
   }];
 
-  return { criadaEm: hojeISO(), proximoId: 1000, agenda: AGENDA, usuarios, musicas, escalas, eventos, indisponiveis, alteracoesBanda, registro, chamados, mapas: {} };
+  return { criadaEm: hojeISO(), versao: VERSAO_BASE, proximoId: 1000, agenda: AGENDA, usuarios, musicas, escalas, eventos, indisponiveis, alteracoesBanda, registro, chamados, mapas: {} };
 }
