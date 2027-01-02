@@ -4,6 +4,7 @@
  *  Ajustes que dependem do aparelho, com foco no iPhone (iOS):
  *    • saber se é iPhone/iPad e se o app já está na Tela de Início;
  *    • manter as janelas acima do teclado (o iOS não encolhe a página);
+ *    • não fechar janelas quando a pessoa só arrastou para fora delas;
  *    • ensinar a instalar (o iPhone não tem botão de instalar automático);
  *    • pedir ao aparelho para não apagar os dados offline.
  * ═══════════════════════════════════════════════════════════════════
@@ -78,6 +79,32 @@ function iniciarTeclado() {
       window.scrollTo(0, 0);
     }, 120);
   });
+}
+
+
+/* ═══════════════════════════════════════════════════════════════════
+   ■ ARRASTAR NÃO É CLICAR FORA
+   Ao selecionar um texto e soltar o botão fora da janela, o navegador
+   dispara um clique no fundo dela, e a janela fechava. Este é o único
+   lugar que trata isso, para todas as janelas do app: o clique só chega
+   ao fundo se o toque começou E terminou nele. Do mesmo jeito, arrastar
+   a partir de um campo de texto não fecha listas nem sugestões.
+═══════════════════════════════════════════════════════════════════ */
+function iniciarProtecaoDeArraste() {
+  let inicio = null;
+  let fim = null;
+
+  window.addEventListener('pointerdown', ev => { inicio = ev.target; fim = null; }, { capture: true, passive: true });
+  window.addEventListener('pointerup',   ev => { fim = ev.target; }, { capture: true, passive: true });
+
+  window.addEventListener('click', ev => {
+    // detail 0: clique do teclado, do leitor de tela ou do próprio código
+    if (!ev.isTrusted || ev.detail === 0 || !inicio || !fim) return;
+    const arrastouNoFundo = ev.target.classList?.contains('modal-overlay') &&
+      (inicio !== ev.target || fim !== ev.target);
+    const arrastouDoCampo = ehCampoDeTexto(inicio) && !inicio.contains(fim);
+    if (arrastouNoFundo || arrastouDoCampo) ev.stopImmediatePropagation();
+  }, { capture: true });
 }
 
 
@@ -159,6 +186,7 @@ function init() {
   document.addEventListener('touchstart', () => {}, { passive: true });
 
   iniciarTeclado();
+  iniciarProtecaoDeArraste();
   iniciarGuiaInstalacao();
 
   // Pede para o aparelho não apagar escalas e cifras guardadas offline.
