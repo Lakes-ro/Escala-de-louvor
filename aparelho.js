@@ -1,11 +1,12 @@
 /**
  * ═══════════════════════════════════════════════════════════════════
  *  7° TOM — aparelho.js
- *  Ajustes que dependem do aparelho, com foco no iPhone (iOS):
+ *  Ajustes que dependem do aparelho, com foco no celular:
  *    • saber se é iPhone/iPad e se o app já está na Tela de Início;
  *    • manter as janelas acima do teclado (o iOS não encolhe a página);
  *    • não fechar janelas quando a pessoa só arrastou para fora delas;
- *    • ensinar a instalar (o iPhone não tem botão de instalar automático);
+ *    • instalar: no Android, um botão; no iPhone, o passo a passo (ele não
+ *      deixa a página abrir a instalação);
  *    • pedir ao aparelho para não apagar os dados offline.
  * ═══════════════════════════════════════════════════════════════════
  */
@@ -16,6 +17,11 @@
 export const EH_IOS =
   /iPhone|iPad|iPod/.test(navigator.userAgent) ||
   (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
+/** Celular ou tablet Android (o tablet às vezes se apresenta como Linux com tela de toque). */
+const EH_ANDROID =
+  /Android/.test(navigator.userAgent) ||
+  (/Linux x86_64/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 
 /** Verdadeiro quando o app foi aberto pelo ícone da Tela de Início. */
 export function estaInstalado() {
@@ -109,7 +115,11 @@ function iniciarProtecaoDeArraste() {
 
 
 /* ═══════════════════════════════════════════════════════════════════
-   ■ GUIA DE INSTALAÇÃO NO IPHONE
+   ■ INSTALAR O APP
+   Android: o navegador avisa quando dá para instalar (beforeinstallprompt)
+   e entrega um pedido que só pode ser usado uma vez, a partir de um toque.
+   Sem esse pedido (já instalado, Firefox, recusou agora há pouco), fica o
+   passo a passo pelo menu do navegador.
 ═══════════════════════════════════════════════════════════════════ */
 const CHAVE_DISPENSOU  = '7tom:instalar-dispensado';
 const DIAS_SEM_LEMBRAR = 14;
@@ -123,23 +133,77 @@ function _dispensadoHaPouco() {
   return Date.now() - em < DIAS_SEM_LEMBRAR * 24 * 60 * 60 * 1000;
 }
 
-function _abrirPassoAPasso() {
-  document.getElementById('modal-instalar')?.remove();
-  document.body.insertAdjacentHTML('beforeend', `
-    <div class="modal-overlay" id="modal-instalar" role="dialog" aria-modal="true" aria-labelledby="modal-instalar-titulo">
-      <div class="modal-caixa">
-        <div class="modal-cabecalho">
-          <h2 id="modal-instalar-titulo">Instalar no iPhone</h2>
-          <button class="btn-icone" type="button" data-fechar aria-label="Fechar">${IC_FECHAR}</button>
-        </div>
-        <ol class="instalar-passos">
+let _pedido   = null;    // pedido de instalação que o Android entregou
+let _instalou = false;   // acabou de instalar nesta aba
+let _mostrarAviso = () => {};
+let _tirarAviso   = () => {};
+
+// Fora do init: o navegador pode avisar antes de o app terminar de abrir.
+if (EH_ANDROID) {
+  window.addEventListener('beforeinstallprompt', ev => {
+    ev.preventDefault();   // no lugar da faixa do navegador, o nosso botão
+    _pedido = ev;
+    _mostrarAviso();
+  });
+  window.addEventListener('appinstalled', () => {
+    _instalou = true;
+    _pedido = null;
+    _tirarAviso();
+    document.getElementById('btn-instalar-app')?.remove();
+    window.__7tomToast?.exibir('7° Tom instalado. Abra pelo ícone na tela do celular.', 'sucesso');
+  });
+}
+
+/** Vale oferecer a instalação? (celular, aberto pelo navegador) */
+export function podeInstalar() {
+  return (EH_IOS || EH_ANDROID) && !estaInstalado() && !_instalou;
+}
+
+function _dispensar() {
+  localStorage.setItem(CHAVE_DISPENSOU, String(Date.now()));
+  _tirarAviso();
+}
+
+/** Abre a instalação do Android ou, quando não dá, o passo a passo. Chamar a partir de um toque. */
+export async function instalarApp() {
+  if (!_pedido) { _abrirPassoAPasso(); return; }
+  const pedido = _pedido;
+  _pedido = null;
+  try {
+    await pedido.prompt();
+    const { outcome } = await pedido.userChoice;
+    if (outcome === 'accepted') _tirarAviso();
+    else _dispensar();
+  } catch {
+    _abrirPassoAPasso();
+  }
+}
+
+const PASSOS_IOS = `
           <li>Abra esta página no <strong>Safari</strong> e toque em <strong>Compartilhar</strong>
             <span class="instalar-icone">${IC_COMPARTILHAR}</span>.
             Se o botão não estiver à vista, toque no menu da barra de endereço e depois em Compartilhar.</li>
           <li>Role a lista e toque em <strong>Adicionar à Tela de Início</strong>.</li>
           <li>Se aparecer a opção de abrir como app, deixe <strong>ligada</strong>. Toque em <strong>Adicionar</strong>.</li>
           <li>Abra o <strong>7° Tom</strong> pelo ícone novo, com internet, e entre com seu CPF e senha.
-            Depois disso, suas escalas e cifras abrem mesmo sem sinal.</li>
+            Depois disso, suas escalas e cifras abrem mesmo sem sinal.</li>`;
+
+const PASSOS_ANDROID = `
+          <li>Toque no <strong>menu</strong> do navegador (no Chrome, os três pontinhos no alto da tela).</li>
+          <li>Toque em <strong>Instalar app</strong> ou <strong>Adicionar à tela inicial</strong> e confirme.
+            Se não aparecer, abra esta página no <strong>Chrome</strong>.</li>
+          <li>Abra o <strong>7° Tom</strong> pelo ícone novo. Se o ícone já estava no celular, o app já está instalado: é só abrir por ele.</li>`;
+
+function _abrirPassoAPasso() {
+  document.getElementById('modal-instalar')?.remove();
+  document.body.insertAdjacentHTML('beforeend', `
+    <div class="modal-overlay" id="modal-instalar" role="dialog" aria-modal="true" aria-labelledby="modal-instalar-titulo">
+      <div class="modal-caixa">
+        <div class="modal-cabecalho">
+          <h2 id="modal-instalar-titulo">Instalar no ${EH_IOS ? 'iPhone' : 'Android'}</h2>
+          <button class="btn-icone" type="button" data-fechar aria-label="Fechar">${IC_FECHAR}</button>
+        </div>
+        <ol class="instalar-passos">${EH_IOS ? PASSOS_IOS : PASSOS_ANDROID}
         </ol>
         <div class="modal-rodape">
           <button class="btn-primario" type="button" data-fechar>Entendi</button>
@@ -152,27 +216,30 @@ function _abrirPassoAPasso() {
   });
 }
 
-function iniciarGuiaInstalacao() {
-  if (!EH_IOS || estaInstalado() || _dispensadoHaPouco()) return;
+function iniciarAvisoInstalacao() {
+  if (!podeInstalar() || _dispensadoHaPouco()) return;
 
   const aviso = document.createElement('aside');
   aviso.className = 'instalar-aviso';
-  aviso.setAttribute('aria-label', 'Instalar o app no iPhone');
+  aviso.setAttribute('aria-label', 'Instalar o app no celular');
   aviso.hidden = true;
   aviso.innerHTML = `
-    <p class="instalar-aviso-texto"><strong>Use como app no iPhone</strong> Tela cheia e escalas sem internet.</p>
-    <button class="btn-acao-pequeno" type="button" data-ver>Ver como</button>
+    <p class="instalar-aviso-texto"><strong>${EH_IOS ? 'Use como app no iPhone' : 'Instale o 7° Tom no celular'}</strong> Tela cheia e escalas sem internet.</p>
+    <button class="btn-acao-pequeno" type="button" data-instalar>${EH_IOS ? 'Ver como' : 'Instalar'}</button>
     <button class="btn-icone" type="button" data-dispensar aria-label="Agora não">${IC_FECHAR}</button>`;
   document.getElementById('container-app')?.before(aviso);
 
-  aviso.querySelector('[data-ver]').addEventListener('click', _abrirPassoAPasso);
-  aviso.querySelector('[data-dispensar]').addEventListener('click', () => {
-    localStorage.setItem(CHAVE_DISPENSOU, String(Date.now()));
-    aviso.remove();
-  });
-  document.addEventListener('7tom:rota-entrada', ev => {
-    aviso.hidden = !ROTAS_DO_AVISO.has(ev.detail.rota);
-  });
+  let rota = null;
+  // No Android só aparece com o pedido em mãos: assim não insiste com quem já instalou.
+  const atualizar = () => { aviso.hidden = !ROTAS_DO_AVISO.has(rota) || !(EH_IOS || _pedido); };
+
+  _tirarAviso = () => aviso.remove();
+  // Quem está digitando (CPF, senha) não vê a tela pular: o aviso espera a próxima tela.
+  _mostrarAviso = () => { if (!ehCampoDeTexto(document.activeElement)) atualizar(); };
+
+  aviso.querySelector('[data-instalar]').addEventListener('click', instalarApp);
+  aviso.querySelector('[data-dispensar]').addEventListener('click', _dispensar);
+  document.addEventListener('7tom:rota-entrada', ev => { rota = ev.detail.rota; atualizar(); });
 }
 
 
@@ -187,7 +254,7 @@ function init() {
 
   iniciarTeclado();
   iniciarProtecaoDeArraste();
-  iniciarGuiaInstalacao();
+  iniciarAvisoInstalacao();
 
   // Pede para o aparelho não apagar escalas e cifras guardadas offline.
   navigator.storage?.persist?.().catch(() => { /* navegador decide */ });
