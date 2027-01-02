@@ -50,12 +50,11 @@ function registrar(acao, ator, alvo, detalhe = '') {
 function avisarMudanca(u, e, detalhe) {
   base().alteracoesBanda.unshift({ id: novoId(), escalaId: e.id, autor: u.nome, detalhe, criadoEm: agora() });
 }
-/** Líder de banda só conduz as escalas em que está (e o ensaio do sábado em que está). */
+/** O líder da banda só conduz a escala em que foi escolhido (e o ensaio dela, se ele não tiver outro líder). */
 function podeConduzir(u, e) {
-  if (u.papel !== 'lider_banda') return false;
-  const esta = (x) => x.alocacoes.some(a => a.uid === u.uid);
+  const esta = (x) => x.alocacoes.some(a => a.uid === u.uid && a.lider);
   if (esta(e)) return true;
-  if (e.tipoCulto !== 'ensaio-sexta') return false;
+  if (e.tipoCulto !== 'ensaio-sexta' || e.alocacoes.some(a => a.lider)) return false;
   const dia = (t) => base().agenda.find(c => c.tipoCulto === t).diaSemana;
   const dias = ((dia('sabado-manha') - dia('ensaio-sexta') + 7) % 7) || 7;
   const [a, m, d] = e.dataISO.split('-').map(Number);
@@ -72,7 +71,7 @@ const jMembro = (m, quem) => ({
 const jEu = (u) => ({ ...jMembro(u, u), senhaProvisoria: false, path: u.path });
 const senhaNova = () => `demo${Math.floor(1000 + Math.random() * 9000)}`;
 
-/** Só quem o líder pode gerir: Líder de banda, Músico e Convidado (ou a própria pessoa). */
+/** Só quem o líder pode gerir: Músico e Convidado (ou a própria pessoa). */
 function alvoDaGestao(u, uid, { proprio = false } = {}) {
   exigeGestor(u);
   const m = porUid(uid) ?? falhar('Membro não encontrado.');
@@ -80,7 +79,7 @@ function alvoDaGestao(u, uid, { proprio = false } = {}) {
   else if (gestor(m)) falhar('Só o administrador pode alterar líderes.');
   return m;
 }
-const PAPEIS_BASE = ['lider_banda', 'musico', 'convidado'];
+const PAPEIS_BASE = ['musico', 'convidado'];
 
 /* ─── Funções (mesmos nomes e parâmetros do banco) ───────────────── */
 const FUNCOES = {
@@ -178,7 +177,9 @@ const FUNCOES = {
     const e = achar('escalas', a.escala_id_input, 'Escala');
     const m = porUid(a.membro_uid_input) ?? falhar('Membro não encontrado.');
     if (!m.ativo) falhar(`A conta de ${m.nome} está desativada.`);
-    e.alocacoes = [...e.alocacoes.filter(x => x.uid !== m.uid), { uid: m.uid, instrumento: texto(a.instrumento_input, 40) }];
+    const lider = a.lider_input ?? !!e.alocacoes.find(x => x.uid === m.uid)?.lider;
+    if (lider) e.alocacoes.forEach(x => { x.lider = false; });
+    e.alocacoes = [...e.alocacoes.filter(x => x.uid !== m.uid), { uid: m.uid, instrumento: texto(a.instrumento_input, 40), lider }];
     return e;
   },
   api_remover_alocacao(a) {
@@ -226,7 +227,7 @@ const FUNCOES = {
   api_criar_membro(a) {
     const u = sessao(a.token_input); exigeGestor(u);
     if (!texto(a.nome_input, 120)) falhar('Nome obrigatório.');
-    if (!PAPEIS_BASE.includes(a.papel_input)) falhar('Só o administrador cadastra líderes (Diretor ou Associado). Você pode cadastrar líderes de banda, instrumentistas, vocais e convidados.');
+    if (!PAPEIS_BASE.includes(a.papel_input)) falhar('Só o administrador cadastra líderes (Diretor ou Associado). Você pode cadastrar instrumentistas, vocais e convidados.');
     if (base().usuarios.some(m => m.cpf === a.cpf_input)) falhar('Já existe um membro com esse CPF.');
     const m = {
       uid: `demo-novo-${novoId()}`, cpf: a.cpf_input, nome: texto(a.nome_input, 120), papel: a.papel_input, instrumentos: a.instrumentos_input ?? [],

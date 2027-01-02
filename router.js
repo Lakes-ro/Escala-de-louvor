@@ -28,6 +28,8 @@
 
 'use strict';
 
+import { PAPEIS_GESTAO } from './papeis.js';
+
 /* ═══════════════════════════════════════════════════════════════════
    ■ DEFINIÇÃO DAS ROTAS
 ═══════════════════════════════════════════════════════════════════ */
@@ -87,21 +89,21 @@ const ROTAS = new Map([
   ['equipe', {
     tela:    'tela-equipe',
     titulo:  '7° Tom — Equipe',
-    papeis:  ['lider', 'diretor', 'associado', 'root'],
+    papeis:  [...PAPEIS_GESTAO],
     publica: false,
   }],
 
   ['acessos', {
     tela:    'tela-acessos',
     titulo:  '7° Tom — Acessos',
-    papeis:  ['lider', 'diretor', 'associado', 'root'],
+    papeis:  [...PAPEIS_GESTAO],
     publica: false,
   }],
 
   ['suporte', {
     tela:    'tela-chamados',
     titulo:  '7° Tom — Suporte',
-    papeis:  ['lider', 'diretor', 'associado', 'root'],
+    papeis:  [...PAPEIS_GESTAO],
     publica: false,
   }],
 

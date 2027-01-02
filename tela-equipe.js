@@ -42,7 +42,8 @@ import { DB }     from './db.js';
 import { htmlNavEquipe, vincularNavEquipe } from './tela-acessos.js';
 import { esc } from './seguranca.js';
 import { redefinirSenhaMembro, redeOk } from './db-supabase.js';
-import { nomeIgreja, htmlCampoIgreja, vincularCampoIgreja } from './igreja.js';
+import { REGIAO, nomeIgreja, htmlCampoIgreja, vincularCampoIgreja, textoAlcance, htmlCampoAlcance, vincularCampoAlcance } from './igreja.js';
+import { NOME_PAPEL, COR_PAPEL, podeGerir, ehCoordenacao } from './papeis.js';
 import { OPCOES_MUSICO, opcaoDoMusico, nomeMusico, htmlCamposFuncoes, filtrarFuncoesPeloPapel, conferirFuncoes, lerFuncoes } from './funcoes.js';
 
 const ID_TELA = 'tela-equipe';
@@ -61,19 +62,9 @@ const IC = Object.freeze({
 
 const PAPEIS = Object.freeze([
   ...OPCOES_MUSICO,   // três nomes na tela, um papel só no banco ('musico')
-  { valor: 'lider_banda', label: 'Líder de banda' },
-  { valor: 'associado', label: 'Associado' },
-  { valor: 'diretor',   label: 'Diretor' },
-  { valor: 'convidado', label: 'Convidado' },
+  ...['convidado', 'associado', 'diretor', 'coordenador', 'departamental'].map(valor => ({ valor, label: NOME_PAPEL[valor] })),
 ]);
-
-const COR_PAPEL = Object.freeze({
-  diretor:   'badge-evento',
-  associado: 'badge-ensaio',
-  lider_banda: 'badge-ensaio',
-  musico:    'badge-culto',
-  convidado: '',
-});
+const papelDaOpcao = (valor) => valor.split(':')[0];
 
 const _estado = { membros: [], filtrados: [], termoBusca: '' };
 
@@ -97,25 +88,20 @@ function normalizar(s) {
  * Verifica se o usuário atualmente logado é root (administrador).
  * @returns {boolean}
  */
-function _ehRootLogado() {
-  const u = Auth.usuario;
-  return (u?.funcao_id ?? u?.papel) === 'root';
-}
+function _ehRootLogado() { return _meuPapel() === 'root'; }
+const _meuPapel = () => Auth.usuario?.funcao_id ?? Auth.usuario?.papel;
 
 const formatarPath = (path) => esc(nomeIgreja(path) || 'Nenhuma igreja definida.');
 
 /**
- * Cascata de acessos: o administrador (root) gerencia todo mundo; os
- * líderes (Diretor/Associado) só gerenciam Músicos e Convidados — e a
- * si mesmos. O banco aplica a mesma regra; aqui só escondemos o que não
+ * Cascata de acessos (papeis.js): cada nível gerencia os que estão abaixo
+ * e a si mesmo. O banco aplica a mesma regra; aqui só escondemos o que não
  * pode ser feito.
  */
-const PAPEIS_BASE = new Set(['lider_banda', 'musico', 'convidado']);
 
 function _podeGerenciarMembro(m) {
-  if (_ehRootLogado()) return true;
-  if (Auth.usuario?.cpf === m.cpf) return true;
-  return PAPEIS_BASE.has(m.papel ?? m.funcao_id);
+  if (Auth.usuario?.cpf === m.cpf) return !ehCoordenacao(m.papel);   // esses mudam os próprios dados no Perfil
+  return podeGerir(_meuPapel(), m.papel ?? m.funcao_id);
 }
 
 /**
@@ -123,7 +109,15 @@ function _podeGerenciarMembro(m) {
  * administrador é o suporte, não é de igreja nenhuma: o local dele não conta.
  */
 function _igrejasConhecidas() {
-  return [...new Set(_estado.membros.filter(m => (m.papel ?? m.funcao_id) !== 'root').map(m => m.path).filter(Boolean))].sort();
+  if (ehCoordenacao(_meuPapel())) return Auth.usuario.igrejas ?? [];
+  return [...new Set(_estado.membros.filter(m => m.papel !== 'root' && !ehCoordenacao(m.papel)).map(m => m.path).filter(Boolean))].sort();
+}
+
+/** As que quem está logado pode dar a um Departamental ou Coordenador. */
+function _igrejasParaDar() {
+  if (_ehRootLogado()) return { lista: _igrejasConhecidas(), todas: true };
+  const eu = _estado.membros.find(m => m.cpf === Auth.usuario?.cpf);
+  return { lista: Auth.usuario?.igrejas ?? [], todas: !!eu?.alcance?.includes(REGIAO.id) };
 }
 
 function aplicarFiltros() {
@@ -140,12 +134,15 @@ function iniciais(nome = '') {
 function htmlCardMembro(m) {
   const instrs = (m.instrumentos ?? []).join(', ') || '—';
   const cls    = COR_PAPEL[m.papel] ?? '';
-  const label  = m.papel === 'root' ? 'Administrador' : m.papel === 'musico' ? nomeMusico(m.instrumentos) : (PAPEIS.find(p => p.valor === m.papel)?.label ?? m.papel);
+  const label  = m.papel === 'musico' ? nomeMusico(m.instrumentos) : NOME_PAPEL[m.papel] ?? esc(m.papel);
+  const coordena = ehCoordenacao(m.papel);
   const ehRootLogado = _ehRootLogado();
   const ehEuMesmo = Auth.usuario?.cpf === m.cpf;
   const podeGerenciar = _podeGerenciarMembro(m);
 
-  const badgeLocalizacao = ehRootLogado
+  const badgeLocalizacao = coordena && m.alcance?.length
+    ? `<span class="badge badge-localizacao">${IC.localizacao} ${esc(textoAlcance(m.alcance))}</span>`
+    : ehRootLogado && m.papel !== 'root'
     ? (m.path
         ? `<span class="badge badge-localizacao" title="Visível apenas para administradores">
             ${IC.localizacao} ${formatarPath(m.path)}
@@ -170,7 +167,7 @@ function htmlCardMembro(m) {
         </div>
       </div>
       <div class="membro-card-acoes">
-        ${ehRootLogado ? `
+        ${ehRootLogado && !coordena && m.papel !== 'root' ? `
           <button class="btn-acao-pequeno btn-ver-localizacao" type="button"
             data-cpf="${esc(m.cpf)}" aria-label="Ver igreja de ${esc(m.nome)}">
             ${IC.localizacao} Igreja
@@ -180,7 +177,7 @@ function htmlCardMembro(m) {
         <button class="btn-acao-pequeno btn-editar-membro" type="button"
           data-cpf="${esc(m.cpf)}" aria-label="Editar ${esc(m.nome)}">
           ${IC.editar} Editar
-        </button>` : `<span class="campo-dica" title="Alterações em líderes: abra um chamado na aba Suporte">Líder · via Suporte</span>`}
+        </button>` : `<span class="campo-dica" title="Alterações em líderes: abra um chamado na aba Suporte">${ehEuMesmo ? 'Você' : 'Líder · via Suporte'}</span>`}
         ${podeGerenciar && !ehEuMesmo ? `
           <button class="btn-acao-pequeno btn-nova-senha-membro" type="button"
             data-cpf="${esc(m.cpf)}" aria-label="Gerar nova senha provisória para ${esc(m.nome)}">
@@ -206,12 +203,15 @@ function htmlFormMembro(membro = null) {
     : /^\d{11}$/.test(v.cpf) ? v.cpf.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4')
     : (v.cpfMascarado || '***.***.***-**');
   const ehEuMesmo = edit && Auth.usuario?.cpf === v.cpf;
-  // Cascata: root escolhe qualquer papel; líderes só Músico/Convidado.
+  // Cascata: cada um escolhe só papéis abaixo do seu.
   // Ninguém muda o próprio papel (o banco também recusa).
   const papeisPermitidos = ehEuMesmo
     ? PAPEIS.filter(p => p.valor === v.papel).concat(
-        PAPEIS.some(p => p.valor === v.papel) ? [] : [{ valor: v.papel, label: 'Administrador' }])
-    : ehRootLogado ? PAPEIS : PAPEIS.filter(p => PAPEIS_BASE.has(p.valor.split(':')[0]));
+        PAPEIS.some(p => p.valor === v.papel) ? [] : [{ valor: v.papel, label: NOME_PAPEL[v.papel] ?? v.papel }])
+    : PAPEIS.filter(p => podeGerir(_meuPapel(), papelDaOpcao(p.valor))
+        // Voltar de Coordenador para um papel comum pede a igreja, que só o administrador escolhe.
+        && (ehRootLogado || !edit || ehCoordenacao(papelDaOpcao(p.valor)) === ehCoordenacao(v.papel)));
+  const dar = papeisPermitidos.some(p => ehCoordenacao(p.valor)) ? _igrejasParaDar() : null;
   const papelAtual = (v.papel ?? 'musico') === 'musico' ? opcaoDoMusico(v.instrumentos).valor : v.papel;
   const opcoesPapel = papeisPermitidos.map(p =>
     `<option value="${p.valor}"${p.valor === papelAtual ? ' selected' : ''}>${p.label}</option>`
@@ -251,11 +251,15 @@ function htmlFormMembro(membro = null) {
               ${opcoesPapel}
             </select>
             <span class="campo-dica">${ehRootLogado
-              ? 'Diretor e Associado são líderes: têm os mesmos privilégios e cadastram os instrumentistas, vocais e convidados da igreja deles.'
-              : 'Você cadastra instrumentistas, vocais e convidados. Para novos líderes, abra um chamado na aba Suporte.'}</span>
+              ? 'Cada nível cuida dos que estão abaixo: Departamental, Coordenador, Diretor e Associado, equipe. O líder da banda não é cadastrado aqui: é escolhido em cada escala.'
+              : ehCoordenacao(_meuPapel()) ? 'Você cadastra quem está abaixo de você. O líder da banda é escolhido em cada escala.'
+              : 'Você cadastra instrumentistas, vocais e convidados. O líder da banda é escolhido em cada escala. Para novos líderes, abra um chamado na aba Suporte.'}</span>
           </div>
-          ${ehRootLogado ? htmlCampoIgreja(v.path) : ''}
-          ${htmlCamposFuncoes(v.instrumentos)}
+          ${ehRootLogado && v.papel !== 'root' ? `<div data-campo-igreja>${htmlCampoIgreja(ehCoordenacao(v.papel) ? '' : v.path)}</div>`
+            // Quem cuida da região cadastra também o Diretor de uma igreja que ainda não está no app.
+            : !edit && ehCoordenacao(_meuPapel()) ? `<div data-campo-igreja>${htmlCampoIgreja(/__/.test(Auth.usuario.path) ? Auth.usuario.path : '')}</div>` : ''}
+          ${dar ? htmlCampoAlcance(dar.lista, v.alcance ?? (dar.todas ? [REGIAO.id] : []), dar.todas) : ''}
+          <div data-campo-funcoes>${htmlCamposFuncoes(v.instrumentos)}</div>
           <p class="campo-dica campo-aviso-indisponivel" id="fm-funcoes-aviso" role="status" hidden></p>
           ${edit ? `
             <div class="campo-grupo">
@@ -619,7 +623,17 @@ function _abrirModal(tela, membro) {
 
   filtrarFuncoesPeloPapel(form, form.querySelector('#fm-papel'), form.querySelector('#fm-funcoes-aviso'));
 
-  const campoIgreja = _ehRootLogado() ? vincularCampoIgreja(form, _igrejasConhecidas()) : null;
+  const campoIgreja = form.querySelector('[data-igreja-campo]') ? vincularCampoIgreja(form, _igrejasConhecidas()) : null;
+
+  // Departamental e Coordenador têm uma lista de igrejas, e não são escalados por esta conta.
+  const aoMudarPapel = () => {
+    const coordena = ehCoordenacao(form.querySelector('#fm-papel').value);
+    form.querySelectorAll('[data-campo-igreja], [data-campo-funcoes], #fm-funcoes-aviso').forEach(el => { if (coordena) el.hidden = true; else if (el.id !== 'fm-funcoes-aviso') el.hidden = false; });
+    form.querySelectorAll('[data-alcance]').forEach(el => { el.hidden = !coordena; });
+  };
+  form.querySelector('#fm-papel').addEventListener('change', aoMudarPapel);
+  vincularCampoAlcance(form);
+  aoMudarPapel();
 
   // Máscara CPF
   const campoCPF = form?.querySelector('#fm-cpf');
@@ -643,7 +657,9 @@ function _abrirModal(tela, membro) {
     const cpf  = (fd.get('cpf') ?? '').replace(/\D/g, '');
     const nome = (fd.get('nome') ?? '').trim();
     const opcaoPapel = fd.get('papel') ?? 'musico';
-    const papel = opcaoPapel.split(':')[0];
+    const papel = papelDaOpcao(opcaoPapel);
+    const coordena = ehCoordenacao(papel);
+    const alcance  = coordena ? fd.getAll('alcance') : null;
 
     if (!nome) { form.querySelector('#fm-nome')?.focus(); return; }
     if (!membro && cpf.length !== 11) {
@@ -652,14 +668,20 @@ function _abrirModal(tela, membro) {
       return;
     }
 
-    const igreja = campoIgreja?.ler();
+    if (coordena && !alcance.length) {
+      if (erroEl) { erroEl.textContent = 'Marque pelo menos uma igreja.'; erroEl.hidden = false; }
+      form.querySelector('[name="alcance"]')?.focus();
+      return;
+    }
+
+    const igreja = coordena ? null : campoIgreja?.ler();
     if (igreja?.erro) {
       if (erroEl) { erroEl.textContent = igreja.erro; erroEl.hidden = false; }
       igreja.foco?.focus();
       return;
     }
 
-    const instrumentos = lerFuncoes(form, membro?.instrumentos);
+    const instrumentos = coordena ? membro?.instrumentos ?? [] : lerFuncoes(form, membro?.instrumentos);
     const erroFuncoes = conferirFuncoes(opcaoPapel, instrumentos);
     if (erroFuncoes) {
       if (erroEl) { erroEl.textContent = erroFuncoes; erroEl.hidden = false; }
@@ -684,7 +706,8 @@ function _abrirModal(tela, membro) {
 
         if (btnSalvar) { btnSalvar.disabled = true; btnSalvar.textContent = 'Criando…'; }
 
-        const resultado = await Auth.criarUsuario(cpf, nome, papel, senhaConfirmacao, senhaInicial, pathOverride, instrumentos);
+        const resultado = coordena ? await Auth.salvarCoordenacao({ cpf, nome, papel, igrejas: alcance, senhaInicial: senhaInicial.trim() }, senhaConfirmacao)
+          : await Auth.criarUsuario(cpf, nome, papel, senhaConfirmacao, senhaInicial, pathOverride, instrumentos);
 
         if (!resultado.ok) {
           if (erroEl) { erroEl.textContent = resultado.erro; erroEl.hidden = false; }
@@ -695,7 +718,7 @@ function _abrirModal(tela, membro) {
         // A chave local dos outros membros é o uid. Usar o CPF aqui sobrescreveria
         // a própria conta quando o administrador cria a 2ª conta do mesmo CPF.
         if (resultado.uid) {
-          await DB.usuarios.salvar({ cpf: resultado.uid, uid: resultado.uid, nome, papel, instrumentos, ativo: true });
+          await DB.usuarios.salvar({ cpf: resultado.uid, uid: resultado.uid, nome, papel, instrumentos, alcance, ativo: true });
         }
 
         senhaCriada = { nome, senha: resultado.senhaTemporaria || senhaInicial.trim() };
@@ -717,7 +740,8 @@ function _abrirModal(tela, membro) {
 
         if (btnSalvar) { btnSalvar.disabled = true; btnSalvar.textContent = 'Salvando…'; }
 
-        const resultado = await Auth.editarUsuario(membro.cpf, {
+        const resultado = coordena ? await Auth.salvarCoordenacao({ uid: membro.uid, nome, papel, igrejas: alcance, ativo: novoAtivo }, senhaStatus)
+          : await Auth.editarUsuario(membro.cpf, {
           nome,
           papel,
           instrumentos,
@@ -739,6 +763,7 @@ function _abrirModal(tela, membro) {
           nome,
           papel,
           instrumentos,
+          alcance,
           ativo:       novoAtivo,
           ...(pathNovo !== undefined ? { path: pathNovo } : {}),
         });

@@ -64,6 +64,7 @@ function _porFuncao(alocacoes, usuarios) {
       // Nunca cai para o CPF: o papel circula na igreja.
       nome: usuarios.find(u => u.cpf === a.cpf)?.nome ?? 'Membro da equipe',
       herdada: !!a.herdada,
+      lider:   !!a.lider,
     });
   }
   const posicao = (chave) => {
@@ -112,7 +113,7 @@ function _htmlEquipe(alocacoes, usuarios) {
         <li class="folha-funcao">
           <span class="folha-funcao-nome">${esc(g.funcao)}</span>
           <span class="folha-pessoas">
-            ${g.pessoas.map(p => `<span>${esc(p.nome)}${misto && p.herdada ? ' *' : ''}</span>`).join('')}
+            ${g.pessoas.map(p => `<span>${esc(p.nome)}${p.lider ? ' (líder da banda)' : ''}${misto && p.herdada ? ' *' : ''}</span>`).join('')}
           </span>
         </li>`).join('')}
     </ul>

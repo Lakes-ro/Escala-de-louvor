@@ -14,6 +14,7 @@ import { TelaDashboard } from './tela-dashboard.js';
 import { Agenda }        from './agenda.js';
 import { Aparelho, ehCampoDeTexto } from './aparelho.js';
 import { redeOk, tentarRedeDeNovo } from './db-supabase.js';
+import { init as iniciarIgrejaAtiva } from './igreja-ativa.js';
 import { OlhoSenha }     from './olho-senha.js';
 import { AchouMusica }   from './achou-musica.js';
 import { EM_DEMO, CPF_GENERICO_DEMO, entrarNaDemo } from './demo-modo.js';
@@ -752,6 +753,7 @@ async function inicializar() {
   ModuloCPF.init();
   ModuloAcesso.init();
   ModuloNavBar.init();
+  iniciarIgrejaAtiva();
   ModuloSync.init();
   ModuloConexao.init();
 

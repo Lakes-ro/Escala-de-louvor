@@ -19,6 +19,7 @@ import { Auth }   from './auth.js';
 import { Router } from './router.js';
 import { DB }     from './db.js';
 import { Agenda } from './agenda.js';
+import { htmlOpcoesLider, definirLider } from './lider-banda.js';
 import { esc } from './seguranca.js';
 
 const ID_TELA = 'tela-escalas';
@@ -233,6 +234,35 @@ function htmlAvisoRepeticao(conflitos) {
   `;
 }
 
+const CAMPO_LIDER = `
+          <div class="campo-grupo">
+            <label class="campo-label" for="fes-lider">Líder da banda nesta escala</label>
+            <select id="fes-lider" name="lider" class="cifra-tom-select"><option value="">Escolher depois</option></select>
+            <span class="campo-dica">Pode ajustar tom, músicas, ordem e observações só desta escala. Dá para trocar depois.</span>
+          </div>`;
+
+/** Criar a escala de um culto que já está na agenda: só falta dizer quem lidera. */
+function htmlFormEscalaRapida(item) {
+  return `
+    <div class="modal-overlay" id="modal-escala" role="dialog" aria-modal="true" aria-labelledby="modal-escala-titulo">
+      <div class="modal-caixa">
+        <div class="modal-cabecalho">
+          <h2 id="modal-escala-titulo">Criar escala</h2>
+          <button class="btn-icone" id="btn-fechar-modal-escala" type="button" aria-label="Fechar">${IC.fechar}</button>
+        </div>
+        <p><strong>${esc(item.titulo)}</strong><br>${esc(Agenda.formatarDataExibicao(item.dataISO))}${item.hora ? ` · ${esc(item.hora)}` : ''}</p>
+        <form id="form-escala" novalidate>
+          ${CAMPO_LIDER}
+          <p id="fes-erro" class="campo-erro" hidden role="alert"></p>
+          <div class="modal-rodape">
+            <button type="button" class="btn-secundario" id="btn-cancelar-escala">Cancelar</button>
+            <button type="submit" class="btn-primario">Criar escala</button>
+          </div>
+        </form>
+      </div>
+    </div>`;
+}
+
 function htmlFormEscalaAvulsa() {
   const hoje = Agenda.paraISO(new Date());
   const TIPOS_CULTO = Agenda.opcoesCulto();
@@ -278,12 +308,15 @@ function htmlFormEscalaAvulsa() {
             </div>
           </div>
 
+          ${CAMPO_LIDER}
+
           <div class="campo-grupo">
             <label class="campo-label" for="fes-obs">Observações</label>
             <textarea id="fes-obs" name="observacoes"
               class="campo-input campo-textarea" rows="3"
               placeholder="Anotações para este culto…"></textarea>
           </div>
+          <p id="fes-erro" class="campo-erro" hidden role="alert"></p>
 
           <div class="modal-rodape">
             <button type="button" class="btn-secundario"
@@ -407,7 +440,7 @@ function _vincularEventos(tela, podeGer) {
     btn.addEventListener('click', async () => {
       let dadosItem = {};
       try { dadosItem = JSON.parse(btn.dataset.item); } catch {}
-      await _criarEscalaRapida(dadosItem);
+      await _abrirModalRapida(tela, dadosItem);
     });
   });
 
@@ -526,43 +559,80 @@ function _abrirModalAgenda(tela) {
   });
 }
 
-/**
- * Cria uma escala para um item fixo com valores padrão.
- */
-async function _criarEscalaRapida(item) {
-  try {
-    const HORAS_PADRAO = {
-      'sabado-manha':   '09:00',
-      'ensaio-sexta':   '19:30',
-      'domingo-noite':  '19:00',
-      'quarta-noite':   '19:30',
-    };
-    const { escala } = await DB.escalas.salvarRemoto({
-      tipo:        item.tipo ?? 'culto',
-      tipoCulto:   item.tipoCulto,
-      titulo:      item.titulo,
-      dataISO:     item.dataISO,
-      horaInicio:  item.hora ?? Agenda.horaDoCulto(item.tipoCulto) ?? HORAS_PADRAO[item.tipoCulto] ?? '09:00',
-      musicaIds:   [],
-      observacoes: '',
-    }, Auth.usuario?.path);
-    Router.navegar('escala', { id: String(escala.id) });
-  } catch (e) {
-    console.error('[TelaEscalas] Erro ao criar escala rápida:', e);
+/** Salva a escala, põe o líder escolhido nela e abre. @returns {Promise<string>} motivo da recusa, ou '' */
+async function _criarEscala(dados, lider) {
+  const r = await DB.escalas.salvarRemoto(dados, Auth.usuario?.path);
+  if (r.recusado) return r.erro;
+  if (lider) {
+    const l = await definirLider(r.escala.id, lider);
+    if (l.recusado) window.__7tomToast?.exibir(`A escala foi criada, mas o líder não: ${l.erro}`, 'erro');
   }
+  Router.navegar('escala', { id: String(r.escala.id) });
+  return '';
+}
+
+/**
+ * Janela de um culto da agenda: cria a escala com valores padrão.
+ */
+async function _abrirModalRapida(tela, item) {
+  const HORAS_PADRAO = {
+    'sabado-manha':   '09:00',
+    'ensaio-sexta':   '19:30',
+    'domingo-noite':  '19:00',
+    'quarta-noite':   '19:30',
+  };
+  const dados = {
+    tipo:        item.tipo ?? 'culto',
+    tipoCulto:   item.tipoCulto,
+    titulo:      item.titulo,
+    dataISO:     item.dataISO,
+    horaInicio:  item.hora ?? Agenda.horaDoCulto(item.tipoCulto) ?? HORAS_PADRAO[item.tipoCulto] ?? '09:00',
+    musicaIds:   [],
+    observacoes: '',
+  };
+  const { form, fechar } = _montarModal(tela, htmlFormEscalaRapida(item));
+  form.addEventListener('submit', ev => { ev.preventDefault(); _enviarModal(form, dados, fechar); });
+  form.lider.innerHTML = await htmlOpcoesLider(item);
+  form.lider.focus();
+}
+
+function _montarModal(tela, html) {
+  document.getElementById('modal-escala')?.remove();
+  tela.insertAdjacentHTML('beforeend', html);
+  const modal  = document.getElementById('modal-escala');
+  const fechar = () => modal.remove();
+  document.getElementById('btn-fechar-modal-escala').addEventListener('click', fechar);
+  document.getElementById('btn-cancelar-escala').addEventListener('click', fechar);
+  modal.addEventListener('click', ev => { if (ev.target === modal) fechar(); });
+  return { form: document.getElementById('form-escala'), fechar };
+}
+
+async function _enviarModal(form, dados, fechar) {
+  const btn = form.querySelector('[type="submit"]'), erro = form.querySelector('#fes-erro');
+  erro.hidden = true;
+  btn.disabled = true; btn.textContent = 'Criando…';
+  const motivo = await _criarEscala(dados, form.lider.value).catch(e => {
+    console.error('[TelaEscalas] Erro ao criar:', e);
+    return 'Não foi possível criar a escala. Tente novamente.';
+  });
+  if (!motivo) { fechar(); return; }
+  erro.textContent = motivo; erro.hidden = false;
+  btn.disabled = false; btn.textContent = 'Criar escala';
 }
 
 function _abrirModalEscala(tela) {
-  document.getElementById('modal-escala')?.remove();
-  tela.insertAdjacentHTML('beforeend', htmlFormEscalaAvulsa());
+  const { form, fechar } = _montarModal(tela, htmlFormEscalaAvulsa());
 
-  const modal = document.getElementById('modal-escala');
-  const form  = document.getElementById('form-escala');
-
-  const fechar = () => modal.remove();
-  document.getElementById('btn-fechar-modal-escala')?.addEventListener('click', fechar);
-  document.getElementById('btn-cancelar-escala')?.addEventListener('click', fechar);
-  modal.addEventListener('click', ev => { if (ev.target === modal) fechar(); });
+  // O aviso de quem não pode depende da data; a opção vazia, do tipo de culto.
+  const atualizarLideres = async () => {
+    const opcoes = await htmlOpcoesLider({ tipoCulto: form.tipoCulto.value, dataISO: form.dataISO.value });
+    const escolhido = form.lider.value;
+    form.lider.innerHTML = opcoes;
+    form.lider.value = escolhido;
+  };
+  form.tipoCulto.addEventListener('change', atualizarLideres);
+  form.dataISO.addEventListener('change', atualizarLideres);
+  atualizarLideres();
 
   form?.addEventListener('submit', async ev => {
     ev.preventDefault();
@@ -598,17 +668,7 @@ function _abrirModalEscala(tela) {
       return;
     }
 
-    const btn = form.querySelector('[type="submit"]');
-    if (btn) { btn.disabled = true; btn.textContent = 'Criando…'; }
-
-    try {
-      const { escala } = await DB.escalas.salvarRemoto(dados, Auth.usuario?.path);
-      fechar();
-      Router.navegar('escala', { id: String(escala.id) });
-    } catch (e) {
-      console.error('[TelaEscalas] Erro ao criar:', e);
-      if (btn) { btn.disabled = false; btn.textContent = 'Tentar novamente'; }
-    }
+    await _enviarModal(form, dados, fechar);
   });
 
   requestAnimationFrame(() => form?.querySelector('#fes-data')?.focus());

@@ -38,15 +38,15 @@
 
 'use strict';
 
-import { supabase, encerrarSessaoRemota, temSessaoRemota, conferirSessaoRemota, faltouRede } from './db-supabase.js';
+import { supabase, encerrarSessaoRemota, temSessaoRemota, conferirSessaoRemota, faltouRede, salvarCoordenacao as enviarCoordenacao } from './db-supabase.js';
 import { Router }   from './router.js';
 import { DB }       from './db.js';
+import { PAPEIS_GESTAO } from './papeis.js';
 import { EM_DEMO, UID_CONTA_DEMO, chaveLocal, entrarNaDemo, sairDaDemo } from './demo-modo.js';
 
 const CHAVE_SESSAO     = chaveLocal('7tom:sessao');
 const CHAVE_ULTIMO_CPF = chaveLocal('7tom:ultimo-cpf');
 
-const PAPEIS_GESTAO = new Set(['lider', 'diretor', 'associado', 'root']);
 
 let _sessaoAtual = null;
 
@@ -77,6 +77,7 @@ function salvarSessao(usuario) {
     papel:                 usuario.funcao_id, // alias para compatibilidade
     instrumento_principal: usuario.instrumento_principal ?? null,
     path:                  usuario.path,
+    igrejas:               usuario.igrejas ?? null,   // Departamental e Coordenador: as que podem abrir
     senhaProvisoria:       usuario.senha_provisoria ?? false,
     iniciadaEm:            new Date().toISOString(),
   };
@@ -417,6 +418,18 @@ async function criarUsuario(cpfNovo, nomeNovo, papelNovo, senhaAdminConfirmacao,
   return { ok: true, senhaTemporaria: resultado.senha_temporaria ?? null, uid: resultado.uid ?? null };
 }
 
+/**
+ * Cria (com `cpf`) ou altera (com `uid`) um Departamental ou Coordenador de música.
+ * @returns {Promise<{ok: boolean, erro?: string, senhaTemporaria?: string, uid?: string}>}
+ */
+async function salvarCoordenacao(conta, senhaConfirmacao) {
+  if (!senhaConfirmacao?.trim()) return { ok: false, erro: 'Confirme sua senha para salvar.' };
+  const { data, error } = await enviarCoordenacao(conta, senhaConfirmacao);
+  if (error) return { ok: false, erro: _mensagemServidor(error, 'Não foi possível salvar. Tente novamente.') };
+  if (data?.erro) return { ok: false, erro: data.erro };
+  return { ok: true, senhaTemporaria: data?.senhaTemporaria ?? null, uid: data?.membro?.uid ?? null };
+}
+
 function init() {
   // O servidor encerrou a sessão (expirada ou derrubada em outro aparelho): volta para o login.
   document.addEventListener('7tom:sessao-expirada', () => { if (_sessaoAtual) sair({ guardarPendentes: true }); });
@@ -443,14 +456,17 @@ async function _atualizarSessao(u) {
   const papel = u.papel ?? _sessaoAtual.papel;
   const path  = u.path  ?? _sessaoAtual.path;
   const nome  = nomeDaqui ? _sessaoAtual.nome : u.nome ?? _sessaoAtual.nome;
-  if (papel === _sessaoAtual.papel && path === _sessaoAtual.path && nome === _sessaoAtual.nome) return;
-  _sessaoAtual = { ..._sessaoAtual, papel, funcao_id: papel, path, nome };
+  const igrejas = u.igrejas ?? null;
+  if (papel === _sessaoAtual.papel && path === _sessaoAtual.path && nome === _sessaoAtual.nome
+    && String(igrejas ?? '') === String(_sessaoAtual.igrejas ?? '')) return;
+  _sessaoAtual = { ..._sessaoAtual, papel, funcao_id: papel, path, nome, igrejas };
   localStorage.setItem(CHAVE_SESSAO, JSON.stringify(_sessaoAtual));
   Router.definirUsuario(_sessaoAtual);
+  emitir('7tom:sessao-mudou');
 }
 
 function podeGerenciar() {
-  return _sessaoAtual ? PAPEIS_GESTAO.has(_sessaoAtual.funcao_id ?? _sessaoAtual.papel) : false;
+  return _sessaoAtual ? PAPEIS_GESTAO.includes(_sessaoAtual.funcao_id ?? _sessaoAtual.papel) : false;
 }
 
 /**
@@ -506,11 +522,6 @@ async function editarPerfil(nome, instrumentos) {
   return { ok: true, pendente };
 }
 
-/** Líder de banda: conduz a banda nos cultos em que está escalado (tom, músicas, observações). */
-function ehLiderBanda() {
-  return (_sessaoAtual?.funcao_id ?? _sessaoAtual?.papel) === 'lider_banda';
-}
-
 /** Administrador (root): é o suporte do sistema, não toca nem é escalado. */
 function ehAdministrador() {
   return (_sessaoAtual?.funcao_id ?? _sessaoAtual?.papel) === 'root';
@@ -521,8 +532,8 @@ function ultimoCPF()         { return localStorage.getItem(CHAVE_ULTIMO_CPF); }
 
 export const Auth = {
   init, entrar, sair, conferirSessao: conferirSessaoRemota, concluirOnboarding, trocarSenha, editarPerfil, criarUsuario, excluirUsuario,
-  definirStatusMembro, editarUsuario,
-  podeGerenciar, ehLiderBanda, ehAdministrador, ehMesmoUsuario, ultimoCPF,
+  definirStatusMembro, editarUsuario, salvarCoordenacao,
+  podeGerenciar, ehAdministrador, ehMesmoUsuario, ultimoCPF,
   get usuario() { return _sessaoAtual ? { ..._sessaoAtual } : null; },
   get logado()  { return _sessaoAtual !== null; },
 };

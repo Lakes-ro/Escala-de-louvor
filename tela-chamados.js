@@ -26,7 +26,8 @@ import { Auth }   from './auth.js';
 import { Router } from './router.js';
 import { htmlNavEquipe, vincularNavEquipe } from './tela-acessos.js';
 import { DB } from './db.js';
-import { NOME_MUSICO, nomeMusico } from './funcoes.js';
+import { nomeMusico } from './funcoes.js';
+import { NOME_PAPEL as PAPEL } from './papeis.js';
 
 const ID_TELA = 'tela-chamados';
 
@@ -38,9 +39,6 @@ const CATEGORIAS = Object.freeze({
   outro:    'Outro',
 });
 
-const PAPEL = Object.freeze({
-  root: 'Administrador', diretor: 'Diretor de Louvor', associado: 'Associado', lider_banda: 'Líder de banda', musico: NOME_MUSICO, convidado: 'Convidado',
-});
 
 const STATUS = Object.freeze({
   aberto:       { rotulo: 'Aberto',       cls: 'acessos-badge-aviso' },

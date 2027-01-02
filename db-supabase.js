@@ -2,6 +2,7 @@
 
 import { PostgrestClient } from './supabase-lib.js';   // guardada no app: abre sem internet
 import { EM_DEMO, chaveLocal } from './demo-modo.js';
+import { ehCoordenacao } from './papeis.js';
 import { conferirResposta, ligarRegistroDeFalhas } from './falhas.js';
 
 const SUPABASE_URL = 'https://cymgsrlhoymaclvnhsed.supabase.co';
@@ -203,6 +204,7 @@ const _linhaMembro = (m) => ({
   instrumento_principal: m.instrumentoPrincipal ?? '', instrumentos: m.instrumentos ?? [],
   path: m.path ?? _eu?.path ?? '', ativo: m.ativo !== false, senha_provisoria: !!m.senhaProvisoria,
   cpf_mascarado: m.cpfMascarado ?? null,   // só vem para Diretor(a)/root, já mascarado pelo servidor
+  alcance: m.alcance ?? null,               // igrejas de quem é Departamental ou Coordenador (só vem para quem está acima)
   escalavel: m.escalavel !== false,         // false = conta de gestão de quem tem conta de músico no mesmo CPF
 });
 const _linhaMusica = (m) => ({
@@ -214,7 +216,7 @@ const _linhaEscala = (e) => ({
   id: e.id, tipo: e.tipo, tipo_culto: e.tipoCulto, titulo: e.titulo, data_iso: e.dataISO,
   hora_inicio: e.horaInicio, musica_ids: e.musicaIds ?? [], observacoes: e.observacoes, tons: e.tons ?? {},
   path: _eu?.path, atualizado_em: e.atualizadoEm, criado_em: e.atualizadoEm,
-  alocacoes: (e.alocacoes ?? []).map(a => ({ cpf: _chaveDe(a.uid), instrumento: a.instrumento ?? '', observacoes: '' })),
+  alocacoes: (e.alocacoes ?? []).map(a => ({ cpf: _chaveDe(a.uid), instrumento: a.instrumento ?? '', observacoes: '', lider: !!a.lider })),
 });
 const _linhaEvento = (e) => ({
   id: e.id, tipo: e.tipo, titulo: e.titulo, data_iso: e.dataISO, hora_inicio: e.horaInicio,
@@ -258,7 +260,7 @@ const _traducoes = {
     const u = d.usuario;
     return _ok([{
       uid: u.uid, cpf: u.cpf ?? cpf_input, nome: u.nome, email: null, funcao_id: u.papel,
-      path: u.path, instrumento_principal: u.instrumentoPrincipal ?? null,
+      path: u.path, igrejas: u.igrejas ?? null, instrumento_principal: u.instrumentoPrincipal ?? null,
       senha_provisoria: !!u.senhaProvisoria, ativo: u.ativo !== false,
     }]);
   },
@@ -312,6 +314,8 @@ const _traducoes = {
     const r = await _api('api_salvar_alocacao', {
       token_input: _token, escala_id_input: a.escala_id_input,
       membro_uid_input: _uidDe(a.usuario_cpf_input), instrumento_input: a.instrumento_input ?? '',
+      // Sem isto, o servidor deixa o líder da banda como está.
+      ...(typeof a.lider_input === 'boolean' && { lider_input: a.lider_input }),
     });
     if (!r.error) _invalidarLeitura();
     return r;
@@ -482,6 +486,10 @@ export function encerrarSessoesMembro(uid, senhaConfirmacao) {
 
 /** Ativa ou desativa a conta de um membro (pede a senha de quem gerencia). */
 export function definirAtivoMembro(uid, ativo, senhaConfirmacao) {
+  const m = _membros.get(uid);
+  if (ehCoordenacao(m?.papel)) {
+    return salvarCoordenacao({ uid, nome: m.nome, papel: m.papel, igrejas: m.alcance ?? [], ativo }, senhaConfirmacao);
+  }
   return _traducoes.editar_usuario({ cpf_alvo_input: uid, ativo_input: ativo, senha_admin_input: senhaConfirmacao });
 }
 
@@ -523,7 +531,7 @@ export async function listarIndisponiveis() {
   return _ok((r.data?.indisponiveis ?? []).map(i => ({ cpf: _chaveDe(i.uid), dataISO: i.dataISO, motivo: i.motivo ?? '' })));
 }
 
-/** Mudanças que Líderes de banda fizeram nas escalas (só Diretor/Associado recebem). */
+/** Mudanças que o líder da banda fez nas escalas (só Diretor/Associado recebem). */
 export async function listarAlteracoesBanda() {
   const r = await _sincronizar();
   if (r.error) return r;
@@ -541,6 +549,31 @@ export async function obterAgendaIgreja() {
 export async function salvarAgendaIgreja(cultos) {
   const r = await _api('api_definir_agenda', { token_input: _token, cultos_input: cultos });
   if (!r.error) _invalidarLeitura();
+  return r;
+}
+
+/* ── Departamental e Coordenador de música ────────────────────────── */
+/** Passa a trabalhar em outra igreja, só neste aparelho. */
+export async function escolherIgreja(path) {
+  const r = await _api('api_escolher_igreja', { token_input: _token, igreja_input: path });
+  if (r.error) return r;
+  _invalidarLeitura();
+  _membros.clear();
+  _avisarUsuarioAtual(r.data);
+  return r;
+}
+
+/**
+ * Cria ou altera uma conta de Departamental ou Coordenador.
+ * @param {{ uid?: string, cpf?: string, nome: string, papel: string, igrejas: string[], ativo?: boolean, senhaInicial?: string }} conta
+ */
+export async function salvarCoordenacao(conta, senhaConfirmacao) {
+  const r = await _api('api_salvar_coordenacao', {
+    token_input: _token, senha_confirmacao_input: senhaConfirmacao, membro_uid_input: conta.uid ?? null,
+    cpf_input: conta.cpf ?? null, nome_input: conta.nome, papel_input: conta.papel, igrejas_input: conta.igrejas,
+    ativo_input: conta.ativo !== false, senha_inicial_input: conta.senhaInicial || null,
+  });
+  if (!r.error && !r.data?.erro) _invalidarLeitura();
   return r;
 }
 

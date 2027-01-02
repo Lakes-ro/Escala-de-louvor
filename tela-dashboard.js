@@ -25,7 +25,8 @@ import { Router } from './router.js';
 import { Agenda } from './agenda.js';
 import { DB }     from './db.js';
 import { esc } from './seguranca.js';
-import { NOME_MUSICO, nomeMusico } from './funcoes.js';
+import { nomeMusico } from './funcoes.js';
+import { NOME_PAPEL } from './papeis.js';
 
 
 /* ═══════════════════════════════════════════════════════════════════
@@ -53,14 +54,6 @@ const LABEL_TIPO = Object.freeze({
   'domingo-noite':   'Culto de Domingo',
   'quarta-noite':    'Culto de Quarta',
   'ensaio-sexta':    'Ensaio (Sexta)',
-});
-
-const SAUDACAO_PAPEL = Object.freeze({
-  'diretor':   'Diretor de Louvor',
-  'associado': 'Associado',
-  'lider_banda': 'Líder de banda',
-  'musico':    NOME_MUSICO,
-  'convidado': 'Convidado',
 });
 
 
@@ -136,7 +129,7 @@ function garantirTelaNoDom() {
 function htmlSaudacao(usuario) {
   const saudacao = saudacaoHoraria();
   const nome     = primeiroNome(usuario.nome);
-  const papel    = usuario.papel === 'musico' ? nomeMusico(usuario.instrumentos) : SAUDACAO_PAPEL[usuario.papel] ?? usuario.papel;
+  const papel    = usuario.papel === 'musico' ? nomeMusico(usuario.instrumentos) : NOME_PAPEL[usuario.papel] ?? usuario.papel;
 
   return `
     <div class="dash-saudacao">
@@ -208,7 +201,7 @@ function htmlProximoEvento(proximo) {
  * todo voluntário: quando eu toco e o quê.
  * @param {Array<{escala:Object, instrumento:string, herdada:boolean, musicas:Object[]}>} itens
  */
-/** Aviso ao Diretor/Associado: o que os Líderes de banda mudaram nas escalas. */
+/** Aviso a quem gerencia: o que o líder da banda mudou nas escalas. */
 function htmlAlteracoesBanda(itens) {
   if (!itens.length) return '';
   const lista = itens.slice(0, 8).map(a => {
@@ -227,7 +220,7 @@ function htmlAlteracoesBanda(itens) {
   const mais = itens.length > 8 ? `<p class="alteracoes-banda-meta">e mais ${itens.length - 8}.</p>` : '';
   return `
     <section class="dash-secao" aria-labelledby="titulo-alteracoes-banda">
-      <h2 id="titulo-alteracoes-banda" class="dash-secao-titulo">Mudanças do líder de banda
+      <h2 id="titulo-alteracoes-banda" class="dash-secao-titulo">Mudanças do líder da banda
         <span class="escala-secao-contagem">${itens.length}</span>
       </h2>
       <div class="dash-card">

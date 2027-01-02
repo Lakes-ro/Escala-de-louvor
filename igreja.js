@@ -77,6 +77,15 @@ export function nomeIgreja(path) {
   return titulo(path.split('.').pop());
 }
 
+/** Associação que o sistema atende. As cidades dela ficam no banco (tabela regioes). */
+export const REGIAO = Object.freeze({ id: 'regiao.rio_fluminense', nome: 'Associação Rio Fluminense' });
+
+/** Igrejas de quem é Departamental ou Coordenador, por extenso. */
+export function textoAlcance(alcance) {
+  if (!alcance?.length) return '';
+  return alcance.includes(REGIAO.id) ? REGIAO.nome : alcance.length > 3 ? `${alcance.length} igrejas` : alcance.map(nomeIgreja).join(', ');
+}
+
 export const montarPath = (uf, cidade, igreja) =>
   `brasil.${uf.toLowerCase()}.${chave(cidade)}__${chave(igreja)}`;
 
@@ -270,4 +279,42 @@ export function vincularCampoIgreja(raiz, conhecidas = []) {
 
   aoEscolherUf();
   return { ler, abrirTroca };
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   ■ CAMPO "IGREJAS QUE ACOMPANHA" (Departamental e Coordenador)
+═══════════════════════════════════════════════════════════════════ */
+/**
+ * @param {string[]} igrejas   as que quem cadastra pode dar
+ * @param {string[]} marcadas
+ * @param {boolean} podeTodas  quem cadastra também cuida da região inteira?
+ */
+export function htmlCampoAlcance(igrejas, marcadas, podeTodas) {
+  const lista = [...new Set([...igrejas, ...marcadas])].filter(p => p !== REGIAO.id)
+    .sort((a, b) => nomeIgreja(a).localeCompare(nomeIgreja(b), 'pt-BR'));
+  const todas = marcadas.includes(REGIAO.id);
+  const caixa = (valor, rotulo, marcada) => `
+    <label class="checkbox-label">
+      <input type="checkbox" name="alcance" value="${esc(valor)}" ${marcada ? 'checked' : ''} /> ${esc(rotulo)}
+    </label>`;
+  return `
+    <div class="campo-grupo" data-alcance hidden>
+      <span class="campo-label">Igrejas que acompanha *</span>
+      ${podeTodas ? `<div class="checkbox-grupo">${caixa(REGIAO.id, `${REGIAO.nome} inteira, inclusive as igrejas que entrarem depois`, todas)}</div>` : ''}
+      <details class="alcance-lista"${!podeTodas || (marcadas.length && !todas) ? ' open' : ''}>
+        <summary>${podeTodas ? 'Ou escolher só algumas igrejas' : 'Escolher as igrejas'}</summary>
+        <div class="checkbox-grupo" role="group" aria-label="Igrejas que acompanha">
+          ${lista.map(p => caixa(p, nomeIgreja(p), !todas && marcadas.includes(p))).join('')}
+        </div>
+      </details>
+      <span class="campo-dica">A pessoa abre uma igreja por vez e troca no alto da tela.</span>
+    </div>`;
+}
+
+/** Marcar a região inteira dispensa as outras, e marcar uma desfaz isso. */
+export function vincularCampoAlcance(form) {
+  const caixas = [...form.querySelectorAll('[name="alcance"]')];
+  caixas.forEach(c => c.addEventListener('change', () => {
+    if (c.checked) caixas.forEach(o => { if (o !== c && (c.value === REGIAO.id || o.value === REGIAO.id)) o.checked = false; });
+  }));
 }

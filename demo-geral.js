@@ -6,7 +6,7 @@
  *  Painel de leitura: bandas, cobertura de instrumentos, pendências,
  *  convites e participação, com impressão e planilha. Tudo é calculado
  *  dos mesmos dados que as outras telas usam (DB.*); nada é gravado.
- *  Banda = as escalas conduzidas por um mesmo Líder de banda.
+ *  Banda = as escalas conduzidas por um mesmo líder da banda.
  * ═══════════════════════════════════════════════════════════════════
  */
 'use strict';
@@ -54,8 +54,8 @@ async function _carregar() {
   return { usuarios, pessoa, musicas, indisp, futuros, passados, semEscala, convites, compromissos: _compromissos(futuros, convites) };
 }
 
-const _liderDe = (e) => e.equipe.find(a => a.pessoa?.papel === 'lider_banda');
-/** Nome escrito no título da escala; sem ele, o do líder de banda. */
+const _liderDe = (e) => e.equipe.find(a => a.lider && a.pessoa);
+/** Nome escrito no título da escala; sem ele, o do líder da banda. */
 const _nomeBanda = (e) => e.titulo?.match(/Banda [^·|]+/)?.[0].trim() || (_liderDe(e) ? `Banda de ${_liderDe(e).pessoa.nome}` : '');
 const _falta   = (e) => FORMACAO.filter(([, serve]) => !e.equipe.some(a => serve.includes(a.instrumento))).map(([rotulo]) => rotulo);
 
@@ -99,7 +99,7 @@ function _pendencias(d) {
   d.futuros.forEach(e => {
     const add = (oque, ajuda = '') => p.push({ dataISO: e.dataISO, onde: e.titulo, oque, ajuda, rota: 'escala', params: { id: String(e.id) } });
     if (!e.musicaIds?.length) add('Sem músicas definidas');
-    if (!_liderDe(e)) add('Sem líder de banda');
+    if (!_liderDe(e)) add('Sem líder da banda');
     const falta = _falta(e);
     if (falta.length) add(`Falta ${falta.join(', ').toLowerCase()}`, _podemCobrir(d, e.dataISO, e.horaInicio, FORMACAO.filter(([r]) => falta.includes(r)).flatMap(([, serve]) => serve)));
     e.equipe.filter(a => d.indisp.some(i => i.cpf === a.cpf && i.dataISO === e.dataISO))
