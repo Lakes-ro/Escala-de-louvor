@@ -25,6 +25,7 @@ import { htmlFolhaEscala } from './impressao-escala.js';
 import { EH_IOS } from './aparelho.js';
 import { oQueFaco, htmlLinksMusica, htmlDicaLinks } from './links-musica.js';
 import { htmlOpcoesFuncoes } from './funcoes.js';
+import { usoDasMusicas, textoUso } from './uso-musica.js';
 
 const ID_TELA = 'tela-escala';
 
@@ -452,7 +453,8 @@ function htmlObservacoes(obs, podeGerenciar, idEscala) {
   `;
 }
 
-function htmlItemMusicaSelecionavel(m) {
+function htmlItemMusicaSelecionavel(m, uso) {
+  const quando = textoUso(uso, m);
   const autor = m.autor ? `<span class="musica-card-autor">${esc(m.autor)}</span>` : '';
   const tom   = m.tom ? `<span class="badge">${esc(m.tom)}</span>` : '';
 
@@ -475,19 +477,20 @@ function htmlItemMusicaSelecionavel(m) {
           </button>
         </div>
       </div>
+      ${quando ? `<p class="musica-uso">${esc(quando)}</p>` : ''}
     </li>
   `;
 }
 
-function htmlListaMusicasSelecionaveis(musicas) {
+function htmlListaMusicasSelecionaveis(musicas, uso) {
   return musicas.length
     ? `<ul class="musicas-lista" role="listbox" aria-label="Músicas disponíveis">
-        ${musicas.map(htmlItemMusicaSelecionavel).join('')}
+        ${musicas.map(m => htmlItemMusicaSelecionavel(m, uso)).join('')}
        </ul>`
     : `<p class="escala-vazio">Nenhuma música encontrada.</p>`;
 }
 
-function htmlModalAdicionarMusica(musicas) {
+function htmlModalAdicionarMusica(musicas, uso) {
   return `
     <div class="modal-overlay" id="modal-add-musica" role="dialog"
       aria-modal="true" aria-labelledby="modal-add-musica-titulo">
@@ -507,8 +510,10 @@ function htmlModalAdicionarMusica(musicas) {
           </div>
         </div>
 
+        ${uso ? '<p class="musica-uso musica-uso-dica">Sem data: não aparece nos cultos dos últimos 6 meses.</p>' : ''}
+
         <div id="add-musica-resultado">
-          ${htmlListaMusicasSelecionaveis(musicas)}
+          ${htmlListaMusicasSelecionaveis(musicas, uso)}
         </div>
       </div>
     </div>
@@ -530,10 +535,11 @@ async function _abrirModalAdicionarMusica(tela, escalaId) {
   }
   if (!escala) return;
 
+  const uso         = await usoDasMusicas().catch(() => null);
   const idsAtuais   = new Set(escala.musicaIds ?? []);
   const disponiveis = catalogo.filter(m => !idsAtuais.has(m.id));
 
-  tela.insertAdjacentHTML('beforeend', htmlModalAdicionarMusica(disponiveis));
+  tela.insertAdjacentHTML('beforeend', htmlModalAdicionarMusica(disponiveis, uso));
 
   const modal  = document.getElementById('modal-add-musica');
   const fechar = () => modal.remove();
@@ -547,7 +553,7 @@ async function _abrirModalAdicionarMusica(tela, escalaId) {
     const filtradas = disponiveis.filter(m => _normalizar(m.titulo).includes(termo));
     const resultado = document.getElementById('add-musica-resultado');
     if (resultado) {
-      resultado.innerHTML = htmlListaMusicasSelecionaveis(filtradas);
+      resultado.innerHTML = htmlListaMusicasSelecionaveis(filtradas, uso);
       _vincularSelecaoMusica(resultado, escalaId, fechar);
     }
   });
