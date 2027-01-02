@@ -28,6 +28,8 @@ import { nomeIgreja as formatarPath } from './igreja.js';
 import { Auth }   from './auth.js';
 import { Router } from './router.js';
 import { carregarAcessos, redefinirSenhaMembro, encerrarSessoesMembro, definirAtivoMembro, excluirMembro } from './db-supabase.js';
+import { NOME_MUSICO, nomeMusico } from './funcoes.js';
+import { DB } from './db.js';
 
 const ID_TELA = 'tela-acessos';
 
@@ -36,7 +38,7 @@ const PAPEL_LABEL = Object.freeze({
   diretor:   'Diretor',
   associado: 'Associado',
   lider_banda: 'Líder de banda',
-  musico:    'Músico',
+  musico:    NOME_MUSICO,
   convidado: 'Convidado',
 });
 const PAPEL_ORDEM = Object.freeze({ root: 0, diretor: 1, associado: 2, lider_banda: 3, musico: 4, convidado: 5 });
@@ -58,6 +60,7 @@ const _estado = {
   igreja: '',              // filtro por igreja (só root): path ou ''
   dados: null,             // { membros, registro, servidorEm }
   abertos: new Set(),      // uids recolhidos/expandidos na árvore
+  funcoes: new Map(),      // uid → o que a pessoa toca ou canta
 };
 
 /* ═══════════════════════════════════════════════════════════════════
@@ -259,7 +262,7 @@ function htmlNo(no, termo) {
         <span class="acessos-no-meta">${meta}</span>
         ${local}
         <div class="membro-card-badges">
-          <span class="badge ${PAPEL_COR[no.papel] ?? ''}">${PAPEL_LABEL[no.papel] ?? esc(no.papel)}</span>
+          <span class="badge ${PAPEL_COR[no.papel] ?? ''}">${no.papel === 'musico' ? nomeMusico(_estado.funcoes.get(no.uid)) : PAPEL_LABEL[no.papel] ?? esc(no.papel)}</span>
           ${status.join('')}
           ${no.contaDupla ? '<span class="badge acessos-badge-aviso" title="Este CPF tem duas contas">2 contas neste CPF</span>' : ''}
           ${total ? `<span class="badge">${total} ${total === 1 ? 'cadastrado' : 'cadastrados'}</span>` : ''}
@@ -431,7 +434,9 @@ async function renderizar() {
     <div class="dash-skeleton" style="height:320px"></div>
   </div>`;
 
-  const r = await carregarAcessos(300);
+  // api_acessos não traz o que cada um toca ou canta: vem do cadastro deste aparelho.
+  const [r, equipe] = await Promise.all([carregarAcessos(300), DB.usuarios.listarPorPapel('musico').catch(() => [])]);
+  _estado.funcoes = new Map(equipe.map(u => [u.uid, u.instrumentos]));
 
   if (r.error) {
     const msg = /api_acessos|function|404|PGRST202/i.test(r.error.message ?? '') ? 'O banco de dados ainda não tem o registro de acessos ativado.'
@@ -453,8 +458,8 @@ async function renderizar() {
   };
 
   const regraCascata = ehRoot()
-    ? 'Como administrador você vê e controla todas as igrejas. Você cadastra os líderes (Diretor e Associado) e escolhe a igreja de cada um; cada líder cadastra os Músicos e Convidados da própria igreja.'
-    : 'Você cadastra e gerencia os Músicos e Convidados da sua igreja. Para novos líderes ou mudanças de líder, abra um chamado na aba Suporte.';
+    ? 'Como administrador você vê e controla todas as igrejas. Você cadastra os líderes (Diretor e Associado) e escolhe a igreja de cada um; cada líder cadastra os instrumentistas, vocais e convidados da própria igreja.'
+    : 'Você cadastra e gerencia os instrumentistas, vocais e convidados da sua igreja. Para novos líderes ou mudanças de líder, abra um chamado na aba Suporte.';
 
   tela.innerHTML = `
     <div class="inner-page acessos-inner">

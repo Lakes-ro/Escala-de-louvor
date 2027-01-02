@@ -18,7 +18,8 @@ import { esc } from './seguranca.js';
 import { EH_IOS } from './aparelho.js';
 
 const ORDEM_FUNCOES = [
-  'vocal', 'teclado', 'piano', 'violão', 'guitarra', 'baixo', 'contrabaixo',
+  'vocal', 'soprano', 'mezzo-soprano', 'contralto', 'contratenor', 'tenor', 'barítono', 'baixo (voz)',
+  'teclado', 'piano', 'violão', 'guitarra', 'baixo', 'contrabaixo',
   'bateria', 'percussão', 'cajon', 'pandeiro', 'violino', 'violoncelo',
   'flauta', 'saxofone', 'trompete',
 ];
