@@ -1462,3 +1462,22 @@ body:has(.nav-inferior:not([hidden])) .area-toast {
 .chamado-ficha dt { color: var(--cor-texto-secundario); }
 .chamado-ficha dd { margin: 0; color: var(--cor-texto-principal); overflow-wrap: anywhere; }
 .chamado-ficha summary { cursor: pointer; color: var(--cor-info); }
+
+/* ───────────────────────────────────────────────────────────────────
+   LISTA DE IGREJAS (tela-igrejas.js, cartao-igrejas.js)
+─────────────────────────────────────────────────────────────────── */
+.igrejas-busca { flex: 1 1 220px; width: auto; }
+.igrejas-filtros { flex-wrap: wrap; }
+.igrejas-duvida { margin-bottom: var(--esp-4); }
+.igrejas-duvida .campo-dica { margin-top: var(--esp-2); }
+.igrejas-acoes {
+  display: flex; flex-wrap: wrap; gap: var(--esp-2);
+  margin-top: var(--esp-4); padding-top: var(--esp-4); border-top: 1px solid var(--cor-borda-sutil);
+}
+.igrejas-acoes button { min-height: var(--toque-min); }
+.cartao-igrejas { width: 100%; }
+@media (max-width: 400px) {
+  .acessos-aba { flex: 1 1 auto; padding-left: var(--esp-2); padding-right: var(--esp-2); }
+}
+#mig-form .campo-grupo { margin-bottom: var(--esp-4); }
+@media (min-width: 600px) { .chamados-barra #igrejas-nova { width: auto; } }

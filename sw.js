@@ -76,6 +76,8 @@ const SHELL_OBRIGATORIO = [
   './copia-seguranca.js',
   './falhas.js',
   './tela-gestao.js',
+  './tela-igrejas.js',
+  './cartao-igrejas.js',
 ];
 
 /* Assets opcionais — falha não impede a instalação */

@@ -100,7 +100,7 @@ function abrirEscolha(lista) {
 }
 
 /** @returns {Promise<string>} motivo de não ter trocado, ou '' */
-async function trocar(novo) {
+export async function trocar(novo) {
   trocando = true;
   const r = await DB.trocarIgreja(Auth.usuario.path, novo).catch(e => { console.error('[IgrejaAtiva]', e); return { ok: false }; });
   trocando = false;

@@ -31,7 +31,7 @@ import { DB }     from './db.js';
 import { Router } from './router.js';
 import { carregarAcessos, redefinirSenhaMembro, encerrarSessoesMembro, definirAtivoMembro, excluirMembro } from './db-supabase.js';
 import { nomeMusico } from './funcoes.js';
-import { NOME_PAPEL, COR_PAPEL, ordemPapel, podeGerir, ehCoordenacao } from './papeis.js';
+import { NOME_PAPEL, COR_PAPEL, ordemPapel, podeGerir, ehCoordenacao, cuidaDeIgrejas } from './papeis.js';
 
 const ID_TELA = 'tela-acessos';
 
@@ -149,7 +149,7 @@ export function htmlNavEquipe(ativa, extra = '') {
     <div class="acessos-cabecalho">
       <h1 class="dash-secao-titulo">Equipe ${extra}</h1>
       <nav class="acessos-abas" aria-label="Gestão da equipe">
-        ${aba('equipe', 'Usuários')}${aba('acessos', 'Acessos')}${aba('suporte', ehRoot() ? 'Chamados' : 'Suporte')}
+        ${aba('equipe', 'Usuários')}${cuidaDeIgrejas(meuPapel()) ? aba('igrejas', 'Igrejas') : ''}${aba('acessos', 'Acessos')}${aba('suporte', ehRoot() ? 'Chamados' : 'Suporte')}
       </nav>
     </div>`;
 }

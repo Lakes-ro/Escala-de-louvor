@@ -32,10 +32,10 @@ export const PARTES = Object.freeze({
 
 const PARTE_DA_FUNCAO = [
   [/sincronizar/, 'sincronizacao'], [/sessao|definir_senha/, 'entrada'], [/copia/, 'copia'], [/chamado/, 'suporte'],
-  [/perfil|indisponibilidade/, 'perfil'], [/links|sites_musica|link_musica/, 'musicas'], [/membro|acessos/, 'equipe'], [/evento|inscricoes/, 'eventos'],
+  [/perfil|indisponibilidade/, 'perfil'], [/links|sites_musica|link_musica/, 'musicas'], [/membro|acessos|igreja/, 'equipe'], [/evento|inscricoes/, 'eventos'],
   [/escala|alocacao|agenda/, 'escalas'], [/musica|mapa_acordes/, 'musicas'], [/painel|falhas/, 'inicio'],
 ];
-const PARTE_DA_ROTA = { acesso: 'entrada', dashboard: 'inicio', escala: 'escalas', acessos: 'equipe' };
+const PARTE_DA_ROTA = { acesso: 'entrada', dashboard: 'inicio', escala: 'escalas', acessos: 'equipe', igrejas: 'equipe' };
 
 const SEM_REDE  = /failed to fetch|load failed|networkerror|network request|fetch failed|importing a module|dynamically imported/i;
 const ESPERADAS = /SESSAO_INVALIDA|SENHA_PROVISORIA|senha/i;

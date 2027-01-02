@@ -29,6 +29,7 @@ import { PARTES } from './falhas.js';
 import { carregarPainelGestao } from './db-supabase.js';
 import { DB } from './db.js';
 import { abrirCopiaSeguranca } from './copia-seguranca.js';
+import { htmlCartaoIgrejas, preencherCartaoIgrejas } from './cartao-igrejas.js';
 import { htmlSecaoLinks, preencherLinks } from './painel-links.js';
 
 const DIA_MS = 86400000;
@@ -178,7 +179,7 @@ function htmlEntradas(lista) {
 }
 
 function htmlIgrejas(lista) {
-  return secao('gestao-igrejas', 'Igrejas', lista.length, lista.length
+  return secao('gestao-igrejas', 'Igrejas em uso', lista.length, lista.length
     ? `<ul class="gestao-caixa" role="list">${lista.map(i => {
         const parada = !i.ultimoAcesso || Date.now() - new Date(i.ultimoAcesso) > 14 * DIA_MS;
         const avisos = [
@@ -222,6 +223,7 @@ function desenhar(tela) {
         <button class="btn-acao-pequeno" type="button" id="gestao-atualizar">Atualizar</button>
       </header>
       ${htmlResumo(d, total)}
+      ${htmlCartaoIgrejas()}
       <div class="gestao-colunas">
         <div>${htmlChamados(d.chamados)}${htmlSecaoLinks()}${htmlPartes(d)}</div>
         <div>${htmlConflitos(d.conflitos, total)}${htmlEntradas(d.entradas)}${htmlIgrejas(d.igrejas)}</div>
@@ -230,6 +232,7 @@ function desenhar(tela) {
     </div>`;
   vincular(tela);
   preencherLinks(tela);
+  preencherCartaoIgrejas(tela);
 }
 
 function detalhes(f) {

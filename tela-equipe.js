@@ -43,7 +43,7 @@ import { htmlNavEquipe, vincularNavEquipe } from './tela-acessos.js';
 import { esc } from './seguranca.js';
 import { comecarTela, trocarConteudo } from './desenho.js';
 import { redefinirSenhaMembro, redeOk } from './db-supabase.js';
-import { REGIAO, nomeIgreja, htmlCampoIgreja, vincularCampoIgreja, textoAlcance, htmlCampoAlcance, vincularCampoAlcance } from './igreja.js';
+import { REGIAO, igrejasDaLista, nomeIgreja, htmlCampoIgreja, vincularCampoIgreja, textoAlcance, htmlCampoAlcance, vincularCampoAlcance } from './igreja.js';
 import { NOME_PAPEL, COR_PAPEL, podeGerir, ehCoordenacao } from './papeis.js';
 import { OPCOES_MUSICO, opcaoDoMusico, nomeMusico, htmlCamposFuncoes, filtrarFuncoesPeloPapel, conferirFuncoes, lerFuncoes } from './funcoes.js';
 
@@ -106,12 +106,12 @@ function _podeGerenciarMembro(m) {
 }
 
 /**
- * Igrejas já usadas pela equipe, para escolher no campo Igreja. O
+ * Igrejas da lista e as já usadas pela equipe, para escolher no campo Igreja. O
  * administrador é o suporte, não é de igreja nenhuma: o local dele não conta.
  */
 function _igrejasConhecidas() {
   if (ehCoordenacao(_meuPapel())) return Auth.usuario.igrejas ?? [];
-  return [...new Set(_estado.membros.filter(m => m.papel !== 'root' && !ehCoordenacao(m.papel)).map(m => m.path).filter(Boolean))].sort();
+  return [...new Set([...igrejasDaLista(), ..._estado.membros.filter(m => m.papel !== 'root' && !ehCoordenacao(m.papel)).map(m => m.path).filter(Boolean)])].sort();
 }
 
 /** As que quem está logado pode dar a um Departamental ou Coordenador. */
