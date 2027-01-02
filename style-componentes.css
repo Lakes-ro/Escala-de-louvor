@@ -564,7 +564,41 @@
   .cifra-tela-inner .link-musica { flex: 1 1 0; gap: var(--esp-1); padding: 0 var(--esp-2); font-size: var(--texto-xs); }
 }
 
+/* "Achou a música?" na volta do site (achou-musica.js) */
+.achou-musica {
+  position: fixed;
+  left: var(--esp-3);
+  right: var(--esp-3);
+  bottom: calc(var(--esp-3) + env(safe-area-inset-bottom, 0px));
+  z-index: var(--z-header);
+  max-width: 480px;
+  margin: 0 auto;
+  padding: var(--esp-4);
+  background-color: var(--cor-superfice-elevada);
+  border: 1px solid var(--cor-borda);
+  border-radius: var(--raio-lg);
+  box-shadow: var(--sombra-forte);
+  font-size: var(--texto-sm);
+  color: var(--cor-texto-principal);
+}
+body:has(.nav-inferior:not([hidden])) .achou-musica { bottom: calc(56px + var(--esp-3) + env(safe-area-inset-bottom, 0px)); }
+.achou-musica-botoes { display: flex; gap: var(--esp-3); margin-top: var(--esp-3); }
+.achou-musica-botoes > button { flex: 1; min-height: 44px; }
+
+.na-rotulo { margin: var(--esp-5) 0 var(--esp-1); font-size: var(--texto-sm); font-weight: 600; color: var(--cor-texto-principal); }
+.na-dados { margin: var(--esp-3) 0; font-size: var(--texto-sm); color: var(--cor-texto-principal); }
+.na-dados > div { display: flex; gap: var(--esp-2); padding: var(--esp-1) 0; }
+.na-dados dt { min-width: 52px; color: var(--cor-texto-secundario); }
+.na-dados dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.na-motivos { margin: 0; padding-left: var(--esp-5); font-size: var(--texto-sm); color: var(--cor-texto-secundario); }
+#na-form .campo-grupo, #modal-links .campo-grupo { margin: var(--esp-3) 0 var(--esp-4); }
+#na-form { margin-top: var(--esp-3); }
+#na-tentativas { margin-top: var(--esp-2); }
+.na-rodape { align-items: center; }
+#na-situacao { flex: 1; margin: 0; }
+
 @media print {
+  .achou-musica,
   .links-musica,
   .links-musica-dica { display: none !important; }
 }

@@ -554,6 +554,20 @@ ligarRegistroDeFalhas({
   enviar: async (falhas) => !(await _rpc('api_registrar_falhas', { token_input: _token, falhas_input: falhas })).error,
 });
 
+/* ── Cifra Club e Letras: ajustes do administrador e "não achei" ───── */
+// A leitura vai direto no cliente: num banco sem esta parte, não conta como falha do app.
+export const obterLinksMusica = () => (_token ? _rpc('api_links_musica', { token_input: _token }) : Promise.resolve(_erro('SESSAO_INVALIDA')));
+export const avisarMusicaNaoAchada = (musicaId, site) => _api('api_musica_nao_achada', {
+  token_input: _token, musica_id_input: musicaId, site_input: site,
+});
+export const carregarPainelLinks = () => _api('api_links_painel', { token_input: _token });
+export const definirLinkMusica = (musicaId, { busca = '', tocar = '', cantar = '' }) => _api('api_definir_link_musica', {
+  token_input: _token, musica_id_input: musicaId, busca_input: busca, tocar_input: tocar, cantar_input: cantar,
+});
+export const definirSitesMusica = ({ tocar = '', cantar = '', perguntar = true }) => _api('api_definir_sites_musica', {
+  token_input: _token, tocar_input: tocar, cantar_input: cantar, perguntar_input: perguntar,
+});
+
 /* ── Chamados de suporte (líderes abrem, administrador responde) ───── */
 export const listarChamados = () => _api('api_chamados', { token_input: _token });
 export const abrirChamado = (categoria, assunto, texto) => _api('api_chamado_abrir', {

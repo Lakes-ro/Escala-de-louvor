@@ -107,6 +107,8 @@ const FUNCOES = {
     };
   },
 
+  api_links_musica({ token_input }) { sessao(token_input); return { tocar: null, cantar: null, perguntar: false, musicas: {} }; },
+
   /* Músicas */
   api_salvar_musica(a) {
     exigeGestor(sessao(a.token_input));
