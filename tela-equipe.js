@@ -43,7 +43,7 @@ import { htmlNavEquipe, vincularNavEquipe } from './tela-acessos.js';
 import { esc } from './seguranca.js';
 import { redefinirSenhaMembro } from './db-supabase.js';
 import { nomeIgreja, htmlCampoIgreja, vincularCampoIgreja } from './igreja.js';
-import { NOME_MUSICO, htmlCamposFuncoes, lerFuncoes } from './funcoes.js';
+import { OPCOES_MUSICO, opcaoDoMusico, nomeMusico, htmlCamposFuncoes, filtrarFuncoesPeloPapel, conferirFuncoes, lerFuncoes } from './funcoes.js';
 
 const ID_TELA = 'tela-equipe';
 
@@ -60,7 +60,7 @@ const IC = Object.freeze({
 });
 
 const PAPEIS = Object.freeze([
-  { valor: 'musico',    label: NOME_MUSICO },
+  ...OPCOES_MUSICO,   // três nomes na tela, um papel só no banco ('musico')
   { valor: 'lider_banda', label: 'Líder de banda' },
   { valor: 'associado', label: 'Associado' },
   { valor: 'diretor',   label: 'Diretor' },
@@ -140,7 +140,7 @@ function iniciais(nome = '') {
 function htmlCardMembro(m) {
   const instrs = (m.instrumentos ?? []).join(', ') || '—';
   const cls    = COR_PAPEL[m.papel] ?? '';
-  const label  = m.papel === 'root' ? 'Administrador' : (PAPEIS.find(p => p.valor === m.papel)?.label ?? m.papel);
+  const label  = m.papel === 'root' ? 'Administrador' : m.papel === 'musico' ? nomeMusico(m.instrumentos) : (PAPEIS.find(p => p.valor === m.papel)?.label ?? m.papel);
   const ehRootLogado = _ehRootLogado();
   const ehEuMesmo = Auth.usuario?.cpf === m.cpf;
   const podeGerenciar = _podeGerenciarMembro(m);
@@ -211,9 +211,10 @@ function htmlFormMembro(membro = null) {
   const papeisPermitidos = ehEuMesmo
     ? PAPEIS.filter(p => p.valor === v.papel).concat(
         PAPEIS.some(p => p.valor === v.papel) ? [] : [{ valor: v.papel, label: 'Administrador' }])
-    : ehRootLogado ? PAPEIS : PAPEIS.filter(p => PAPEIS_BASE.has(p.valor));
+    : ehRootLogado ? PAPEIS : PAPEIS.filter(p => PAPEIS_BASE.has(p.valor.split(':')[0]));
+  const papelAtual = (v.papel ?? 'musico') === 'musico' ? opcaoDoMusico(v.instrumentos).valor : v.papel;
   const opcoesPapel = papeisPermitidos.map(p =>
-    `<option value="${p.valor}"${p.valor === (v.papel ?? 'musico') ? ' selected' : ''}>${p.label}</option>`
+    `<option value="${p.valor}"${p.valor === papelAtual ? ' selected' : ''}>${p.label}</option>`
   ).join('');
 
   return `
@@ -255,6 +256,7 @@ function htmlFormMembro(membro = null) {
           </div>
           ${ehRootLogado ? htmlCampoIgreja(v.path) : ''}
           ${htmlCamposFuncoes(v.instrumentos)}
+          <p class="campo-dica campo-aviso-indisponivel" id="fm-funcoes-aviso" role="status" hidden></p>
           ${edit ? `
             <div class="campo-grupo">
               <label class="checkbox-label campo-label-toggle">
@@ -614,6 +616,8 @@ function _abrirModal(tela, membro) {
   document.getElementById('btn-cancelar-membro')?.addEventListener('click', fechar);
   modal.addEventListener('click', ev => { if (ev.target === modal) fechar(); });
 
+  filtrarFuncoesPeloPapel(form, form.querySelector('#fm-papel'), form.querySelector('#fm-funcoes-aviso'));
+
   const campoIgreja = _ehRootLogado() ? vincularCampoIgreja(form, _igrejasConhecidas()) : null;
 
   // Máscara CPF
@@ -637,7 +641,8 @@ function _abrirModal(tela, membro) {
     const fd   = new FormData(form);
     const cpf  = (fd.get('cpf') ?? '').replace(/\D/g, '');
     const nome = (fd.get('nome') ?? '').trim();
-    const papel = fd.get('papel') ?? 'musico';
+    const opcaoPapel = fd.get('papel') ?? 'musico';
+    const papel = opcaoPapel.split(':')[0];
 
     if (!nome) { form.querySelector('#fm-nome')?.focus(); return; }
     if (!membro && cpf.length !== 11) {
@@ -654,6 +659,12 @@ function _abrirModal(tela, membro) {
     }
 
     const instrumentos = lerFuncoes(form, membro?.instrumentos);
+    const erroFuncoes = conferirFuncoes(opcaoPapel, instrumentos);
+    if (erroFuncoes) {
+      if (erroEl) { erroEl.textContent = erroFuncoes; erroEl.hidden = false; }
+      form.querySelector('[data-funcoes]:not([hidden]) input')?.focus();
+      return;
+    }
 
     const btnSalvar = document.getElementById('btn-salvar-membro');
 
