@@ -11,7 +11,8 @@
  *    4. conflitos de escala em todas as igrejas;
  *    5. entradas com problema (senha errada, conta bloqueada);
  *    6. a situação de cada igreja;
- *    7. ferramentas (cadastro, acessos, cópia de segurança).
+ *    7. músicas não achadas no Cifra Club ou no Letras (painel-links.js);
+ *    8. ferramentas (cadastro, acessos, cópia de segurança).
  *  Dados: api_painel_gestao (só root; precisa de internet). As falhas são
  *  registradas por falhas.js. tela-dashboard.js desenha esta tela na
  *  seção dela quando quem entrou é o administrador.
@@ -27,6 +28,7 @@ import { PARTES } from './falhas.js';
 import { carregarPainelGestao } from './db-supabase.js';
 import { DB } from './db.js';
 import { abrirCopiaSeguranca } from './copia-seguranca.js';
+import { htmlSecaoLinks, preencherLinks } from './painel-links.js';
 
 const DIA_MS = 86400000;
 const TIPO = Object.freeze({
@@ -220,12 +222,13 @@ function desenhar(tela) {
       </header>
       ${htmlResumo(d, total)}
       <div class="gestao-colunas">
-        <div>${htmlChamados(d.chamados)}${htmlPartes(d)}</div>
+        <div>${htmlChamados(d.chamados)}${htmlSecaoLinks()}${htmlPartes(d)}</div>
         <div>${htmlConflitos(d.conflitos, total)}${htmlEntradas(d.entradas)}${htmlIgrejas(d.igrejas)}</div>
       </div>
       ${htmlFerramentas(d)}
     </div>`;
   vincular(tela);
+  preencherLinks(tela);
 }
 
 function detalhes(f) {

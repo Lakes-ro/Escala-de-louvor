@@ -32,7 +32,7 @@ export const PARTES = Object.freeze({
 
 const PARTE_DA_FUNCAO = [
   [/sincronizar/, 'sincronizacao'], [/sessao|definir_senha/, 'entrada'], [/copia/, 'copia'], [/chamado/, 'suporte'],
-  [/perfil|indisponibilidade/, 'perfil'], [/membro|acessos/, 'equipe'], [/evento|inscricoes/, 'eventos'],
+  [/perfil|indisponibilidade/, 'perfil'], [/links|sites_musica|link_musica/, 'musicas'], [/membro|acessos/, 'equipe'], [/evento|inscricoes/, 'eventos'],
   [/escala|alocacao|agenda/, 'escalas'], [/musica|mapa_acordes/, 'musicas'], [/painel|falhas/, 'inicio'],
 ];
 const PARTE_DA_ROTA = { acesso: 'entrada', dashboard: 'inicio', escala: 'escalas', acessos: 'equipe' };

@@ -45,6 +45,8 @@ const SHELL_OBRIGATORIO = [
   './cidades.js',
   './links-musica.js',
   './busca-letra.js',
+  './achou-musica.js',
+  './painel-links.js',
   './funcoes.js',
   './uso-musica.js',
   './aparelho.js',

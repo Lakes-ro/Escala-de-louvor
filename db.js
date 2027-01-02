@@ -87,7 +87,7 @@
 
 import { supabase, listarIndisponiveis, definirIndisponibilidade, definirTomEscala, listarAlteracoesBanda,
          obterAgendaIgreja, salvarAgendaIgreja, listarChamados, abrirChamado, responderChamado, mudarStatusChamado,
-         resolverFalhas, carregarAcessos, carregarPainelGestao, faltouRede, lerDeNovo, temSessaoRemota } from './db-supabase.js';
+         resolverFalhas, carregarAcessos, carregarPainelGestao, carregarPainelLinks, obterLinksMusica, avisarMusicaNaoAchada, faltouRede, lerDeNovo, temSessaoRemota } from './db-supabase.js';
 import { mudou, juntarCampos, CAMPOS_ESCALA, CAMPOS_MUSICA } from './juntar.js';
 import { EM_DEMO, NOME_BANCO_DEMO } from './demo-modo.js';
 
@@ -379,6 +379,7 @@ const _REMOCOES = {
   chamadoResposta: { oque: 'A mensagem no chamado', rpc: (r) => responderChamado(r.id, r.texto) },
   chamadoStatus:   { oque: 'A situação do chamado', rpc: (r) => mudarStatusChamado(r.id, r.status) },
   falhas:   { oque: 'A falha resolvida',           rpc: (r) => resolverFalhas(r.ids) },
+  naoAchada: { oque: 'O aviso de música não encontrada', rpc: (r) => avisarMusicaNaoAchada(r.id, r.cpf) },
 };
 
 const _chaveRemocao = (tipo, id, cpf) => [tipo, id, cpf].filter(v => v != null).join(':');
@@ -2142,7 +2143,7 @@ async function comCopia(nome, buscar) {
  */
 async function guardarCopias({ administrador }) {
   const buscas = { acessos: () => carregarAcessos(300), chamados: listarChamados };
-  if (administrador) buscas.gestao = carregarPainelGestao;
+  if (administrador) Object.assign(buscas, { gestao: carregarPainelGestao, links: carregarPainelLinks });
   await Promise.all(Object.entries(buscas).map(async ([nome, buscar]) => {
     const guardada = await executar('config', 'readonly', (tx) => tx.objectStore('config').get(`copia:${nome}`));
     if (guardada && Date.now() - Date.parse(guardada.atualizadoEm) < 60 * 60 * 1000) return;
@@ -2168,6 +2169,7 @@ function sincronizarTudo(path) {
       passo('indisponíveis',      () => indisponiveis.sincronizarDeRemoto()),
       passo('mudanças da banda',  () => alteracoesBanda.sincronizarDeRemoto()),
       passo('agenda da igreja',   () => agendaIgreja.sincronizarDeRemoto()),
+      passo('links das músicas',  () => linksMusicas.sincronizarDeRemoto()),
     ]);
     // A equipe fica por último: equipe guardada = o aparelho já recebeu tudo (ver temDadosLocais).
     let baixou = false;
@@ -2256,6 +2258,25 @@ const agendaIgreja = {
     if (r.recusado) return r;
     await config.set('agendaIgreja', r.data ?? cultos.map(c => ({ ...c, tipo: c.tipoCulto === 'ensaio-sexta' ? 'ensaio-oficial' : 'culto' })));
     return { ok: true, pendente: !r.ok };
+  },
+};
+
+/* ═══════════════════════════════════════════════════════════════════
+   ■ CIFRA CLUB E LETRAS (ajustes do administrador; ver links-musica.js)
+═══════════════════════════════════════════════════════════════════ */
+const linksMusicas = {
+  obter: () => config.get('linksMusicas'),
+  async sincronizarDeRemoto() {
+    const { data, error } = await obterLinksMusica();
+    if (error || !data) return null;
+    await config.set('linksMusicas', data);
+    return data;
+  },
+  /** "Não achei": chega ao painel do administrador. Sem internet, fica na fila. */
+  async naoAchei(musicaId, site) {
+    const id = (await musicas.buscarPorId(musicaId))?.remotoId;
+    if (!id) return { ok: false, recusado: true };   // a música ainda nem chegou ao servidor
+    return _removerOuEnfileirar({ tipo: 'naoAchada', id: Number(id), cpf: site });
   },
 };
 
@@ -2435,6 +2456,7 @@ export const DB = {
   indisponiveis,
   alteracoesBanda,
   agendaIgreja,
+  linksMusicas,
   definirTomNaEscala,
   usuarios,
   musicas,
