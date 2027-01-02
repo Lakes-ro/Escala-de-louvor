@@ -298,7 +298,8 @@ export async function renderizar(tela, { silencioso = false } = {}) {
     const guardada = await DB.copiaGuardada('gestao');
     _dados   = guardada?.data ?? null;
     _salvoEm = guardada?.salvoEm ?? null;
-    if (_dados) desenhar(tela);
+    // Uma cópia de versão antiga do app pode não ter todos os campos: aí espera o painel novo.
+    try { if (_dados) desenhar(tela); } catch { _dados = null; }
   }
   const { data, error, salvoEm } = await DB.comCopia('gestao', carregarPainelGestao);
   // Enquanto buscava, a pessoa pode ter aberto uma janela (ex.: cópia de segurança): não apaga.

@@ -434,7 +434,9 @@ async function renderizar() {
 
   // Mostra a última resposta guardada enquanto a nova não chega.
   let mostrando = jaTinha;
-  if (!jaTinha && guardada) { desenhar(tela, { ...guardada, salvoEm: null }); mostrando = true; }
+  if (!jaTinha && guardada) {
+    try { desenhar(tela, { ...guardada, salvoEm: null }); mostrando = true; } catch { /* cópia de versão antiga do app: espera a nova */ }
+  }
 
   const r = await DB.comCopia('acessos', () => carregarAcessos(300));
   if (vez !== _vez || Router.rotaAtual !== 'acessos') return;
