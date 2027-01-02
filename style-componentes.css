@@ -2747,3 +2747,40 @@ input::-webkit-date-and-time-value {
   background-position: right 12px center;
   background-size: 18px;
 }
+
+/* ── Opções de letra para conferir (busca-letra.js) ── */
+.letra-opcoes {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--esp-2);
+  margin: var(--esp-2) 0;
+}
+.letra-opcoes[hidden] { display: none; }
+.letra-opcoes-titulo {
+  margin: 0;
+  font-size: var(--texto-sm);
+  color: var(--cor-texto-principal);
+}
+.letra-opcao {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  width: 100%;
+  padding: 12px;
+  border: 1px solid var(--cor-borda);
+  border-radius: var(--raio-md);
+  color: var(--cor-texto-principal);
+  overflow-wrap: anywhere;
+}
+.letra-opcao-autor {
+  font-size: var(--texto-xs);
+  color: var(--cor-texto-terciario);
+}
+.letra-opcao-versos {
+  margin: 4px 0;
+  font-size: var(--texto-sm);
+  color: var(--cor-texto-secundario);
+  white-space: pre-line;
+}

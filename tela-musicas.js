@@ -50,6 +50,7 @@ import { Cifras }   from './cifras.js';
 import { supabase } from './db-supabase.js';
 import { esc } from './seguranca.js';
 import { linkMusica } from './links-musica.js';
+import { buscarLetras } from './busca-letra.js';
 // analise-audio.js é opcional: se o arquivo não estiver publicado, o resto da tela funciona normalmente.
 let AnaliseAudio = null;
 const _carregarAnalise = import('./analise-audio.js')
@@ -103,10 +104,9 @@ const _estado = { colecao: '' };
 
 /* ═══════════════════════════════════════════════════════════════════
    ■ BUSCA EXTERNA VIA API PÚBLICA
-   iTunes Search → metadados + capa | LRCLIB → letra
+   iTunes Search → metadados + capa | LRCLIB → letra (busca-letra.js)
 ═══════════════════════════════════════════════════════════════════ */
 const API_ITUNES  = 'https://itunes.apple.com/search';
-const API_LETRAS  = 'https://lrclib.net/api/search';
 const DEBOUNCE_MS = 420;
 
 let _timerBusca    = null;
@@ -177,80 +177,95 @@ async function buscarNaAPI(termo) {
   }
 }
 
-/**
- * Remove qualificadores entre parênteses/colchetes do título antes
- * de consultar o serviço de letras, que compara pelo título. Tags como "(Ao Vivo)", "[Salmo 23]", "(feat. Fulano)"
- * quase sempre impedem o match e geram 404 sem necessidade.
- * @param {string} titulo
- * @returns {string}
- */
-function _limparTituloParaLetra(titulo) {
-  return titulo
-    .replace(/[\(\[].*?[\)\]]/g, '')
-    .replace(/\s{2,}/g, ' ')
-    .trim();
-}
+/** Última letra colocada no campo pela busca: uma nova escolha troca, não acumula. */
+let _ultimaLetra = '';
+/** Número da busca em andamento: a resposta de uma busca antiga é ignorada. */
+let _buscaLetraAtual = 0;
 
-/** Normaliza para comparar títulos/artistas: minúsculas, sem acentos nem pontuação. */
-function _normalizarTexto(t = '') {
-  return t.normalize('NFD').replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
-}
+/** Coloca a letra escolhida no campo, mantendo a grade de acordes que já estiver lá. */
+function _usarLetra(letra) {
+  const campo = document.getElementById('fm-cifra');
+  if (!campo) return;
+  const anterior      = campo.value;
+  const ultimaAntiga  = _ultimaLetra;
+  const secaoLetra    = /(^|\n)\(Letra\)[ \t]*\n[\s\S]*$/u;
+  let trocou = true;
 
-/** Consulta o LRCLIB (gratuito, sem chave, cobre muito louvor em português). */
-async function _consultarLrclib(params) {
-  const qs = new URLSearchParams(params).toString();
-  const res = await fetch(`${API_LETRAS}?${qs}`);
-  if (!res.ok) return [];
-  const lista = await res.json();
-  return Array.isArray(lista) ? lista : [];
-}
-
-/**
- * Escolhe o melhor resultado: título igual (sem acentos) pesa mais,
- * artista igual pesa depois. Ignora resultados só instrumentais.
- */
-function _melhorLetra(lista, artista, titulo) {
-  const t = _normalizarTexto(titulo);
-  const a = _normalizarTexto(artista);
-  let melhor = null, melhorNota = -1;
-  for (const r of lista) {
-    if (r.instrumental || !r.plainLyrics?.trim()) continue;
-    const rt = _normalizarTexto(r.trackName ?? r.name ?? '');
-    const ra = _normalizarTexto(r.artistName ?? '');
-    let nota = 0;
-    if (rt === t) nota += 4; else if (rt.includes(t) || t.includes(rt)) nota += 2;
-    if (a && ra) { if (ra === a) nota += 3; else if (ra.includes(a) || a.includes(ra)) nota += 2; }
-    if (nota > melhorNota) { melhor = r; melhorNota = nota; }
+  if (_ultimaLetra && anterior.includes(_ultimaLetra)) {
+    campo.value = anterior.replace(_ultimaLetra, () => letra);
+  } else if (secaoLetra.test(anterior)) {
+    campo.value = anterior.replace(secaoLetra, (_, inicio) => `${inicio}(Letra)\n${letra}`);
+  } else {
+    trocou = false;
+    const atual = anterior.trim();
+    campo.value = atual ? `${atual}\n\n(Letra)\n${letra}` : letra;
   }
-  // Exige pelo menos o título parecido para não trazer a letra de outra música.
-  return melhorNota >= 2 ? melhor.plainLyrics.trim() : null;
+  _ultimaLetra = letra;
+
+  const status = document.getElementById('fm-letra-status');
+  if (!status) return;
+  status.textContent = trocou
+    ? 'A letra que estava no campo foi trocada. '
+    : 'Letra colocada. Agora é só pôr os acordes em cima das linhas.';
+  if (!trocou) return;
+  const desfazer = document.createElement('button');
+  desfazer.type = 'button';
+  desfazer.className = 'btn-acao-pequeno';
+  desfazer.textContent = 'Desfazer';
+  desfazer.addEventListener('click', () => {
+    campo.value  = anterior;
+    _ultimaLetra = ultimaAntiga;
+    status.textContent = 'A letra anterior voltou.';
+  });
+  status.appendChild(desfazer);
 }
 
 /**
- * Busca a letra no LRCLIB. Primeiro por título + artista; se não achar,
- * só pelo título (louvores costumam ter várias gravações). Retorna null
- * quando não encontra, para quem chama dar um aviso claro.
- * @param {string} artista
- * @param {string} titulo
- * @returns {Promise<string|null>}
+ * Busca a letra e mostra as opções para a pessoa conferir. Nada entra
+ * no campo sem ela tocar em "Usar esta letra".
  */
-async function buscarLetra(artista, titulo) {
-  if (!titulo) return null;
-  const tituloLimpo = _limparTituloParaLetra(titulo) || titulo;
+async function _procurarLetra(autor, titulo) {
+  const painel = document.getElementById('fm-letra-opcoes');
+  const status = document.getElementById('fm-letra-status');
+  if (!painel || !status) return;
+  const busca = ++_buscaLetraAtual;
+  painel.hidden = true;
+  painel.innerHTML = '';
+  status.textContent = 'Buscando letra…';
 
-  try {
-    if (artista) {
-      const exata = await _consultarLrclib({ track_name: tituloLimpo, artist_name: artista });
-      const letra = _melhorLetra(exata, artista, tituloLimpo);
-      if (letra) return letra;
-    }
-    const ampla = await _consultarLrclib({ q: tituloLimpo });
-    return _melhorLetra(ampla, artista, tituloLimpo);
-  } catch (e) {
-    console.warn('[tela-musicas] Busca de letra indisponível:', e.message);
-    return null;
+  const { opcoes, falhou } = await buscarLetras(autor, titulo);
+  if (busca !== _buscaLetraAtual || !painel.isConnected) return;
+
+  if (!opcoes.length) {
+    status.textContent = falhou
+      ? 'O serviço de letras não respondeu agora. Tente de novo daqui a pouco.'
+      : `Não achei a letra de "${titulo}". Confira o título e o autor ou cole a letra no campo.`;
+    return;
   }
+
+  const igual = opcoes[0].tituloIgual;
+  status.textContent = '';
+  painel.innerHTML = `
+    <p class="letra-opcoes-titulo" role="status">${igual
+      ? 'Confira os primeiros versos antes de usar:'
+      : `Não achei "${esc(titulo)}". Estas têm nome parecido e podem ser outra música:`}</p>
+    ${opcoes.map((o, i) => `
+      <div class="letra-opcao">
+        <strong>${esc(o.titulo)}</strong>
+        <span class="letra-opcao-autor">${esc([o.artista, o.album].filter(Boolean).join(' · '))}</span>
+        <p class="letra-opcao-versos">${esc(o.letra.split('\n').filter(l => l.trim()).slice(0, 4).join('\n'))}</p>
+        <button type="button" class="btn-acao-pequeno" data-letra="${i}">Usar esta letra</button>
+      </div>`).join('')}
+    <button type="button" class="btn-acao-pequeno" data-letra="nenhuma">Nenhuma destas</button>`;
+  painel.hidden = false;
+
+  painel.querySelectorAll('[data-letra]').forEach(btn => btn.addEventListener('click', () => {
+    const escolhida = opcoes[btn.dataset.letra];
+    painel.hidden = true;
+    painel.innerHTML = '';
+    if (escolhida) _usarLetra(escolhida.letra);
+    else status.textContent = 'Nada foi colocado. Você pode colar a letra no campo.';
+  }));
 }
 
 /**
@@ -346,16 +361,7 @@ function inicializarBuscaAPI() {
       if (inputAutor)  inputAutor.value  = item.artista;
       if (inputBusca)  inputBusca.value  = `${item.titulo} — ${item.artista}`;
       if (inputCifra && !inputCifra.value.trim()) {
-        // Avisos vão no placeholder: nunca podem ser salvos como se fossem a cifra.
-        const placeholderOriginal = inputCifra.placeholder;
-        inputCifra.placeholder = 'Buscando letra…';
-        const letra = await buscarLetra(item.artista, item.titulo);
-        if (letra && !inputCifra.value.trim()) {
-          inputCifra.value = letra;
-          inputCifra.placeholder = placeholderOriginal;
-        } else if (!letra) {
-          inputCifra.placeholder = 'Letra não encontrada automaticamente. Cole aqui a cifra (acordes em cima da letra).';
-        }
+        _procurarLetra(item.artista, item.titulo);
       }
       // Importação automática: analisa a prévia em background
       _analisarPrevia(item);
@@ -639,7 +645,7 @@ function htmlFormMusica(musica = null) {
                 autocomplete="off" />
             </div>
             <span class="campo-dica">
-              Ao escolher um resultado, a letra é buscada automaticamente (inclui louvor em português).
+              Ao escolher um resultado, o app procura a letra e mostra as opções para você conferir.
               Se a música não aparecer aqui, digite o título abaixo e use "Buscar letra".
             </span>
             <span id="fm-busca-status" class="campo-dica"></span>
@@ -717,10 +723,11 @@ function htmlFormMusica(musica = null) {
                 </button>
               </span>
             </div>
+            <div id="fm-letra-opcoes" class="letra-opcoes" hidden></div>
             <textarea id="fm-cifra" name="cifra" class="campo-input campo-textarea"
               rows="10" placeholder="Cole ou digite a cifra aqui…">${esc(v.cifra ?? '')}</textarea>
             <span class="campo-dica" id="fm-letra-status" role="status" aria-live="polite">
-              "Buscar letra" usa o título e o autor acima. "Abrir no Cifra Club" abre a busca em nova aba para copiar a cifra.
+              "Buscar letra" usa o título e o autor acima e mostra as opções para você conferir. "Abrir no Cifra Club" abre a busca em nova aba para copiar a cifra.
             </span>
           </div>
 
@@ -1135,6 +1142,8 @@ function _abrirModal(tela, musica) {
   // Estado da análise é sempre por modal aberto
   _mapaAtual   = null;
   _ultimaGrade = '';
+  _ultimaLetra = '';
+  _buscaLetraAtual++;
   _ultimoAudio = null;
   _analisando  = false;
 
@@ -1148,24 +1157,12 @@ function _abrirModal(tela, musica) {
     const btn    = ev.currentTarget;
     const titulo = document.getElementById('fm-titulo')?.value.trim() ?? '';
     const autor  = document.getElementById('fm-autor')?.value.trim() ?? '';
-    const campo  = document.getElementById('fm-cifra');
     const status = document.getElementById('fm-letra-status');
     if (!titulo) { document.getElementById('fm-titulo')?.focus(); return; }
     if (!navigator.onLine) { if (status) status.textContent = 'Sem internet: a busca de letra precisa de conexão.'; return; }
     btn.disabled = true;
-    if (status) status.textContent = 'Buscando letra…';
-    const letra = await buscarLetra(autor, titulo);
+    await _procurarLetra(autor, titulo);
     btn.disabled = false;
-    if (!letra) {
-      if (status) status.textContent = 'Letra não encontrada. Confira o título ou cole a cifra manualmente.';
-      return;
-    }
-    if (campo) {
-      const atual = campo.value.trim();
-      // Mantém o que já foi digitado (ex.: grade de acordes da análise) e acrescenta a letra.
-      campo.value = atual ? `${atual}\n\n(Letra)\n${letra}` : letra;
-    }
-    if (status) status.textContent = 'Letra encontrada. Agora é só colocar os acordes em cima das linhas.';
   });
 
   // Abre uma busca no Cifra Club em nova aba, usando título+autor já
