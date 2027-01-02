@@ -184,7 +184,7 @@ function htmlItemEscala(item, podeGer, isoHoje) {
           </span>
         ` : `
           <span class="escala-item-pendente">
-            Escala não criada
+            ${item.eventoId ? 'Evento ainda sem escala' : 'Escala não criada'}
           </span>
         `}
       </div>

@@ -75,6 +75,14 @@
 </head>
 <body class="tema-claro">
   <script>
+    /* Uma versão nova do app pode assumir enquanto esta página ainda abre. Anotado desde já, antes dos
+       módulos, para o app.js recarregar: senão a página fica com metade antiga e metade nova. */
+    if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
+      navigator.serviceWorker.addEventListener('controllerchange', function () {
+        window.__7tomVersaoNova = true;
+        document.dispatchEvent(new CustomEvent('7tom:versao-nova'));
+      });
+    }
     /* Aplica o tema antes de desenhar a tela, para não piscar branco no modo escuro. */
     try {
       var t = localStorage.getItem('7tom:tema');
@@ -131,6 +139,7 @@
         falha: function (titulo, texto, acoes) { pintar(false, titulo, texto, acoes || [recarregar]); },
         /* Algum arquivo do app não chegou (internet caiu no meio do carregamento). */
         falhaArquivos: function () {
+          if (window.__7tomVersaoNova) { location.reload(); return; }   // os arquivos eram de duas versões
           api.falha('Não foi possível abrir o app',
             'Verifique a internet e tente de novo. Você continua conectado à sua conta.');
         },

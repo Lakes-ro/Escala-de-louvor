@@ -516,11 +516,15 @@ const ModuloPWA = (() => {
   }
 
   function _recarregarQuandoNovoSwAssumirControle() {
-    navigator.serviceWorker.addEventListener('controllerchange', () => {
+    const recarregar = () => {
       if (jaRecarregou) return; // evita loop de reload
       jaRecarregou = true;
       _recarregarQuandoLivre();
-    });
+    };
+    // Quem escuta a troca é o index.html, desde o começo da página: ela pode
+    // acontecer antes de o app.js chegar aqui, e aí ninguém recarregaria.
+    document.addEventListener('7tom:versao-nova', recarregar);
+    if (window.__7tomVersaoNova) recarregar();
   }
 
   function _ocupado() {
@@ -542,6 +546,8 @@ const ModuloPWA = (() => {
     registro.update().catch(() => { /* offline — ignora */ });
   }
 
+  function init() { _recarregarQuandoNovoSwAssumirControle(); }
+
   async function registrar() {
     if (registrado || !('serviceWorker' in navigator)) return;
     registrado = true;
@@ -552,7 +558,6 @@ const ModuloPWA = (() => {
 
       _ativarSeEmEspera(registro);
       _observarNovasInstalacoes(registro);
-      if (ehAtualizacao) _recarregarQuandoNovoSwAssumirControle();
 
       navigator.serviceWorker.addEventListener('message', ev => {
         if (ehAtualizacao && ev.data?.tipo === '7TOM_SW_ATUALIZADO') {
@@ -571,7 +576,7 @@ const ModuloPWA = (() => {
     }
   }
 
-  return { registrar };
+  return { init, registrar };
 })();
 
 /* ─── Telas sob demanda ──────────────────────────────────────────── */
@@ -608,6 +613,7 @@ const ModuloTelas = (() => {
   }
 
   function prepararTodas() {
+    if (window.__7tomVersaoNova) return;   // a página vai recarregar: não mistura telas novas com a base antiga
     Object.keys(CARREGAR).forEach(rota => preparar(rota)?.catch(() => { /* tenta de novo ao abrir a tela */ }));
   }
 
@@ -744,6 +750,7 @@ const ModuloAbertura = (() => {
 async function inicializar() {
   ModuloTema.init();
   ModuloToast.init();
+  ModuloPWA.init();
   Aparelho.init();
   OlhoSenha.init();
   AchouMusica.init();

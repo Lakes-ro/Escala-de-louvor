@@ -311,7 +311,9 @@ async function enriquecerComBanco(itens) {
     const chave   = `${item.tipoCulto}-${item.dataISO}`;
     const escala  = mapa.get(chave);
     if (escala) {
-      return { ...item, escalaId: escala.id, musicaIds: escala.musicaIds ?? [] };
+      // O título e o horário mudados na escala valem mais que os da agenda.
+      return { ...item, titulo: escala.titulo || item.titulo, hora: escala.horaInicio || item.hora,
+        escalaId: escala.id, musicaIds: escala.musicaIds ?? [] };
     }
     return item;
   });
@@ -507,12 +509,36 @@ async function agendaCompleta(dataInicio, dataFim) {
       }));
   } catch { /* banco vazio — ignora */ }
 
+  // Escalas que não são de um culto da agenda: avulsas, de um evento, ou mudadas para outro dia.
+  const naLista = new Set(fixosRich.map(i => i.escalaId).filter(id => id != null));
+  const avulsas = (await DB.escalas.listarPorPeriodo(dataInicio, dataFim).catch(() => []))
+    .filter(e => !naLista.has(e.id));
+  dinamicos = dinamicos.map(item => {
+    const i = avulsas.findIndex(e => e.tipoCulto === item.tipoCulto && e.dataISO === item.dataISO && e.titulo === item.titulo);
+    if (i < 0) return item;
+    const [e] = avulsas.splice(i, 1);
+    return { ...item, hora: e.horaInicio || item.hora, escalaId: e.id, musicaIds: e.musicaIds ?? [] };
+  });
+  const extras = avulsas.map(e => ({
+    id:             `escala-${e.id}`,
+    tipo:           ROTULOS_AVULSOS[e.tipoCulto] ? e.tipoCulto : e.tipoCulto === 'ensaio-sexta' ? 'ensaio-oficial' : 'culto',
+    tipoCulto:      e.tipoCulto,
+    titulo:         e.titulo || rotuloCulto(e.tipoCulto),
+    dataISO:        e.dataISO,
+    hora:           e.horaInicio ?? '',
+    diaSemanaLabel: NOMES_DIA[deISO(e.dataISO).getDay()],
+    dataExibicao:   formatarDataExibicao(e.dataISO),
+    fixo:           false,
+    escalaId:       e.id,
+    musicaIds:      e.musicaIds ?? [],
+  }));
+
   // Mescla e ordena
-  const todos = [...fixosRich, ...dinamicos];
+  const todos = [...fixosRich, ...dinamicos, ...extras];
   todos.sort((a, b) => {
     const cmpData = a.dataISO.localeCompare(b.dataISO);
     if (cmpData !== 0) return cmpData;
-    return a.hora.localeCompare(b.hora);
+    return (a.hora ?? '').localeCompare(b.hora ?? '');
   });
 
   return todos;
