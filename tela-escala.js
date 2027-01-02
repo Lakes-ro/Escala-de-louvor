@@ -23,7 +23,7 @@ import { esc } from './seguranca.js';
 import { Cifras } from './cifras.js';
 import { htmlFolhaEscala } from './impressao-escala.js';
 import { EH_IOS } from './aparelho.js';
-import { oQueFaco, htmlLinksMusica, htmlDicaLinks } from './links-musica.js';
+import { oQueFaco, prepararLinks, htmlLinksMusica, htmlDicaLinks } from './links-musica.js';
 import { htmlOpcoesFuncoes } from './funcoes.js';
 import { htmlOpcoesLider, definirLider } from './lider-banda.js';
 import { usoDasMusicas, textoUso } from './uso-musica.js';
@@ -898,6 +898,7 @@ async function renderizar(params = {}, { silencioso = false } = {}) {
     const indisp = podeConduzir ? await _indisponiveisNaData(escala.dataISO) : new Map();
 
     const minhaAlocacao = alocacoesRaw.find(a => a.cpf === Auth.usuario?.cpf);
+    await prepararLinks();
     const tiposLink = await oQueFaco(minhaAlocacao?.instrumento);
 
     const html = `

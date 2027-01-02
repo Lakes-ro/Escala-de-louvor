@@ -27,7 +27,7 @@ import { DB }     from './db.js';
 import { Cifras } from './cifras.js';
 import { esc, urlSegura } from './seguranca.js';
 import { EH_IOS } from './aparelho.js';
-import { htmlLinksMusica } from './links-musica.js';
+import { htmlLinksMusica, prepararLinks } from './links-musica.js';
 import { usoDasMusicas, textoUso } from './uso-musica.js';
 // analise-audio.js é opcional: se o arquivo não estiver publicado, o resto da tela funciona normalmente.
 let AnaliseAudio = null;
@@ -419,6 +419,7 @@ async function renderizar(params = {}) {
     const tomEscala   = Cifras.TONS_DISPONIVEIS.includes(params.tom) ? params.tom : '';
     const tomExibir   = tomEscala || tomInicial;
     const usoHtml     = await _htmlUso(musica, params.escalaId);
+    await prepararLinks();
 
     tela.innerHTML = `
       <div class="cifra-tela-inner">

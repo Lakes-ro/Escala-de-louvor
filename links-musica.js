@@ -6,6 +6,10 @@
  *
  *  São só links de saída: abrem a busca do site com o nome da música.
  *  Nada é baixado nem copiado de lá (direitos autorais).
+ *
+ *  O administrador ajusta pelo painel (painel-links.js), sem mexer no código:
+ *  o endereço da busca de cada site, e o texto de busca ou o link direto de
+ *  uma música. achou-musica.js pergunta, na volta, se a pessoa achou.
  * ═══════════════════════════════════════════════════════════════════
  */
 'use strict';
@@ -16,20 +20,40 @@ import { esc }  from './seguranca.js';
 import { ehVoz } from './funcoes.js';
 import { EM_DEMO } from './demo-modo.js';
 
-const SITES = Object.freeze({
+export const SITES = Object.freeze({
   tocar: {
     nome:  'Cifra Club',
     acao:  'Tocar no Cifra Club',
     busca: 'https://www.cifraclub.com.br/?q=',
+    host:  /^([a-z0-9-]+\.)*cifraclub\.com(\.br)?$/,
     icone: `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>`,
   },
   cantar: {
     nome:  'Letras',
     acao:  'Cantar no Letras',
     busca: 'https://www.letras.mus.br/?q=',
+    host:  /^([a-z0-9-]+\.)*letras\.(mus\.br|com|com\.br)$/,
     icone: `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><line x1="12" y1="18" x2="12" y2="22"/></svg>`,
   },
 });
+
+/* ─── Ajustes do administrador ───────────────────────────────────── */
+let _ajustes = null;   // null = ainda não vieram do servidor; valem os endereços daqui
+
+/** Lê os ajustes guardados no aparelho. As telas esperam por isto antes de desenhar os botões. */
+export async function prepararLinks() {
+  _ajustes = EM_DEMO ? null : await DB.linksMusicas.obter().catch(() => null);
+}
+/** O app pergunta se a pessoa achou? Só com os ajustes carregados, porque o aviso precisa ter para onde ir. */
+export const perguntaLigada = () => !!_ajustes && _ajustes.perguntar !== false;
+
+/** O link, se for https e do próprio site; senão ''. */
+export function linkDoSite(tipo, link) {
+  try {
+    const url = new URL(String(link ?? '').trim());
+    return url.protocol === 'https:' && !url.username && !url.port && SITES[tipo].host.test(url.hostname) ? url.href : '';
+  } catch { return ''; }
+}
 
 /** "Hino 70 - Porque Ele Vive (Ao Vivo)" → "Porque Ele Vive" */
 function _tituloParaBusca(titulo = '') {
@@ -49,13 +73,20 @@ function _autorParaBusca(autor = '') {
 
 /**
  * @param {'tocar'|'cantar'} tipo
- * @param {{titulo?:string, autor?:string}} musica
- * @returns {string} endereço da busca, ou '' se a música não tem título
+ * @param {{id?:number, remotoId?:number, titulo?:string, autor?:string}} musica
+ * @returns {string} link direto ou endereço da busca; '' se a música não tem título
  */
-export function linkMusica(tipo, { titulo, autor } = {}) {
-  const busca = `${_tituloParaBusca(titulo ?? '')} ${_autorParaBusca(autor ?? '')}`.trim();
-  return busca ? SITES[tipo].busca + encodeURIComponent(busca) : '';
+export function linkMusica(tipo, musica = {}) {
+  const ajuste = _ajustes?.musicas?.[musica.remotoId ?? musica.id];
+  return linkDoSite(tipo, ajuste?.[tipo]) || linkBusca(tipo, ajuste?.busca || textoDaBusca(musica));
 }
+
+/** O texto que o app procura nos sites quando não há ajuste. */
+export const textoDaBusca = ({ titulo, autor } = {}) =>
+  `${_tituloParaBusca(titulo ?? '')} ${_autorParaBusca(autor ?? '')}`.trim();
+
+export const linkBusca = (tipo, texto) =>
+  (texto ? (linkDoSite(tipo, _ajustes?.[tipo]) || SITES[tipo].busca) + encodeURIComponent(texto) : '');
 
 /**
  * O que a pessoa logada faz: junta a função dela nesta escala com os
@@ -91,7 +122,7 @@ export function htmlLinksMusica(musica, tipos, { completo = false } = {}) {
     if (!url) return '';
     const site = SITES[tipo];
     return `
-      <a class="link-musica" href="${esc(url)}" target="_blank" rel="noopener noreferrer"
+      <a class="link-musica" href="${esc(url)}" data-tipo="${tipo}" data-musica-id="${esc(musica.id)}" target="_blank" rel="noopener noreferrer"
         aria-label="${esc(`${site.acao}: ${musica.titulo} (abre fora do app)`)}">
         ${site.icone} ${completo ? site.acao : site.nome}
       </a>`;
