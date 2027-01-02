@@ -171,8 +171,8 @@ function htmlControles(musica, tomAtual) {
 
 
 /** Último uso da música, só para quem monta ou ajusta o repertório. */
-async function _htmlUso(musica) {
-  if (!Auth.podeGerenciar() && !Auth.ehLiderBanda()) return '';
+async function _htmlUso(musica, escalaId) {
+  if (!Auth.podeGerenciar() && !(escalaId && await DB.alocacoes.ehLider(Number(escalaId), Auth.usuario?.cpf))) return '';
   const uso = await usoDasMusicas().catch(() => null);
   if (!uso) return '';
   return `<p class="musica-uso">${esc(textoUso(uso, musica) || 'Não aparece nos cultos dos últimos 6 meses.')}</p>`;
@@ -418,7 +418,7 @@ async function renderizar(params = {}) {
     // Vindo de uma escala, a cifra abre no tom escolhido para aquele culto.
     const tomEscala   = Cifras.TONS_DISPONIVEIS.includes(params.tom) ? params.tom : '';
     const tomExibir   = tomEscala || tomInicial;
-    const usoHtml     = await _htmlUso(musica);
+    const usoHtml     = await _htmlUso(musica, params.escalaId);
 
     tela.innerHTML = `
       <div class="cifra-tela-inner">

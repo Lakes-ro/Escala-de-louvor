@@ -11,12 +11,12 @@
 /** No padrão das igrejas reais (igreja.js), com uma cidade que não existe. */
 export const IGREJA = 'brasil.rj.cidade_exemplo__central';
 /** Aumentar ao mudar os dados: quem já abriu a demonstração recebe a base nova. */
-export const VERSAO_BASE = 4;
+export const VERSAO_BASE = 5;
 
 /** Visões do seletor. O CPF é só a chave local: nenhum deles é um CPF válido. */
 export const PERFIS = Object.freeze({
   lider:  { uid: 'demo-helena', cpf: '00000000001', rotulo: 'Líder geral',    papel: 'Líder Geral de Música', rota: 'geral' },
-  banda:  { uid: 'demo-marcos', cpf: '00000000002', rotulo: 'Líder de banda', papel: 'Líder de Banda',        rota: 'dashboard' },
+  banda:  { uid: 'demo-marcos', cpf: '00000000002', rotulo: 'Líder da banda', papel: 'Líder da banda',        rota: 'dashboard' },
   musico: { uid: 'demo-julia',  cpf: '00000000003', rotulo: 'Instrumentista e vocal', papel: 'Instrumentista e vocal',  rota: 'dashboard' },
 });
 
@@ -25,21 +25,21 @@ const PESSOAS = [
   ['helena',   'Helena Duarte',    'diretor',     ['Mezzo-soprano', 'Piano'],     { cpf: '00000000001' }],
   ['renato',   'Renato Prado',     'associado',   ['Barítono']],
   // Banda Maranata
-  ['marcos',   'Marcos Oliveira',  'lider_banda', ['Violão', 'Tenor'],    { cpf: '00000000002' }],
+  ['marcos',   'Marcos Oliveira',  'musico',      ['Violão', 'Tenor'],    { cpf: '00000000002' }],
   ['julia',    'Júlia Martins',    'musico',      ['Teclado', 'Contralto'],   { cpf: '00000000003' }],
   ['paulo',    'Paulo Nogueira',   'musico',      ['Baixo']],
   ['tiago',    'Tiago Reis',       'musico',      ['Bateria', 'Cajon']],
   ['sara',     'Sara Lopes',       'musico',      ['Soprano']],
   ['daniel',   'Daniel Freitas',   'musico',      ['Tenor', 'Violão']],
   // Banda Nova Canção
-  ['priscila', 'Priscila Ramos',   'lider_banda', ['Teclado', 'Contralto']],
+  ['priscila', 'Priscila Ramos',   'musico',      ['Teclado', 'Contralto']],
   ['lucas',    'Lucas Teixeira',   'musico',      ['Guitarra']],
   ['andre',    'André Vilela',     'musico',      ['Baixo']],
   ['felipe',   'Felipe Moura',     'musico',      ['Bateria']],
   ['camila',   'Camila Rocha',     'musico',      ['Soprano']],
   ['bianca',   'Bianca Alves',     'musico',      ['Violino']],
   // Banda Alvorada
-  ['gustavo',  'Gustavo Pires',    'lider_banda', ['Violão', 'Barítono']],
+  ['gustavo',  'Gustavo Pires',    'musico',      ['Violão', 'Barítono']],
   ['rute',     'Rute Cardoso',     'musico',      ['Piano']],
   ['esther',   'Esther Lima',      'musico',      ['Flauta']],
   ['mateus',   'Mateus Cunha',     'musico',      ['Cajon', 'Percussão']],
@@ -201,7 +201,8 @@ export function criarBase() {
     const e = {
       id: id++, tipo: tipoCulto === 'ensaio-sexta' ? 'ensaio-oficial' : 'culto', tipoCulto, titulo,
       dataISO: _iso(data), horaInicio: hora, musicaIds, tons: {}, observacoes: '', atualizadoEm: _haHoras(30),
-      alocacoes: Object.entries(formacao).map(([p, instrumento]) => ({ uid: uid(p), instrumento })), ...extra,
+      // A primeira pessoa da formação é quem lidera aquela escala.
+      alocacoes: Object.entries(formacao).map(([p, instrumento], i) => ({ uid: uid(p), instrumento, lider: i === 0 })), ...extra,
     };
     escalas.push(e);
     return e;
@@ -262,7 +263,7 @@ export function criarBase() {
 
   const registro = [
     ['entrou', 'marcos', 'marcos', 5], ['entrou', 'julia', 'julia', 9], ['criou', 'helena', 'larissa', 26, 'Papel: convidado'],
-    ['desativou', 'helena', 'vitor', 50], ['entrou', 'priscila', 'priscila', 53], ['papel', 'helena', 'gustavo', 120, 'musico → lider_banda'],
+    ['desativou', 'helena', 'vitor', 50], ['entrou', 'priscila', 'priscila', 53], ['papel', 'helena', 'gustavo', 120, 'convidado → musico'],
   ].map(([acao, ator, alvo, h, detalhe = ''], i) => ({ id: 100 - i, em: _haHoras(h), acao, atorUid: uid(ator), alvoUid: uid(alvo), detalhe }));
 
   const chamados = [{

@@ -87,7 +87,8 @@
 
 import { supabase, listarIndisponiveis, definirIndisponibilidade, definirTomEscala, listarAlteracoesBanda,
          obterAgendaIgreja, salvarAgendaIgreja, listarChamados, abrirChamado, responderChamado, mudarStatusChamado,
-         resolverFalhas, carregarAcessos, carregarPainelGestao, faltouRede, lerDeNovo, temSessaoRemota } from './db-supabase.js';
+         resolverFalhas, carregarAcessos, carregarPainelGestao, faltouRede, lerDeNovo, temSessaoRemota,
+         escolherIgreja, tentarRedeDeNovo } from './db-supabase.js';
 import { mudou, juntarCampos, CAMPOS_ESCALA, CAMPOS_MUSICA } from './juntar.js';
 import { EM_DEMO, NOME_BANCO_DEMO } from './demo-modo.js';
 
@@ -644,6 +645,7 @@ const usuarios = {
             uid:                   remoto.uid ?? local?.uid ?? null,
             cpfMascarado:          remoto.cpf_mascarado ?? null,
             escalavel:             remoto.escalavel !== false,
+            alcance:               remoto.alcance ?? null,
             atualizadoEm:          new Date().toISOString(),
           });
         };
@@ -1319,18 +1321,23 @@ const escalas = {
             atualizadoEm: remota.atualizado_em,
           });
 
-          alocsRemotas.forEach(a => {
-            sA.get([idNum, a.cpf]).onsuccess = (evA) => {
-              if (evA.target.result?.pendenteSync) return; // alocação offline ainda não enviada
-              sA.put({
-                escalaId:     idNum,
-                cpf:          a.cpf,
-                instrumento:  a.instrumento ?? '',
-                observacoes:  a.observacoes ?? '',
-                pendenteSync: false,
-              });
-            };
-          });
+          // Líder trocado aqui e ainda não enviado vale mais que o do servidor.
+          sA.index('por_escala').getAll(IDBKeyRange.only(idNum)).onsuccess = (evL) => {
+            const liderDaqui = evL.target.result.some(a => a.pendenteSync && a.lider);
+            alocsRemotas.forEach(a => {
+              sA.get([idNum, a.cpf]).onsuccess = (evA) => {
+                if (evA.target.result?.pendenteSync) return; // alocação offline ainda não enviada
+                sA.put({
+                  escalaId:     idNum,
+                  cpf:          a.cpf,
+                  instrumento:  a.instrumento ?? '',
+                  observacoes:  a.observacoes ?? '',
+                  lider:        !!a.lider && !liderDaqui,
+                  pendenteSync: false,
+                });
+              };
+            });
+          };
 
           // Alocações removidas em outro aparelho (sem tocar nas pendentes)
           sA.index('por_escala').openCursor(IDBKeyRange.only(idNum)).onsuccess = (evC) => {
@@ -1562,7 +1569,8 @@ async function _acharEscalaDoDia(iso, tipoCulto) {
 const alocacoes = {
   salvar(alocacao) {
     // Campos calculados nunca são gravados.
-    const { herdada, escalaOrigemId, ...limpa } = alocacao;
+    const { herdada, escalaOrigemId, liderHerdado, ...limpa } = alocacao;
+    if (liderHerdado) delete limpa.lider;
     return executar('alocacoes', 'readwrite', (tx) =>
       tx.objectStore('alocacoes').put({
         instrumento: '', observacoes: '', pendenteSync: false,
@@ -1583,11 +1591,21 @@ const alocacoes = {
 
     const doSabado  = await listarViaCursor('alocacoes', 'por_escala', IDBKeyRange.only(sabado.id));
     const jaNaSexta = new Set(proprias.map(a => a.cpf));
+    // Líder do ensaio: o escolhido nele ou, sem escolha, o do culto principal.
+    const liderSabado = proprias.some(a => a.lider) ? null : doSabado.find(a => a.lider)?.cpf;
     const herdadas  = doSabado
       .filter(a => !jaNaSexta.has(a.cpf))
-      .map(a => ({ ...a, escalaId, herdada: true, escalaOrigemId: sabado.id }));
+      .map(a => ({ ...a, lider: a.cpf === liderSabado, escalaId, herdada: true, escalaOrigemId: sabado.id }));
 
-    return [...proprias, ...herdadas];
+    return [...proprias.map(a => (a.cpf === liderSabado ? { ...a, lider: true, liderHerdado: true } : a)), ...herdadas];
+  },
+  /** A pessoa é a líder da banda desta escala? */
+  async ehLider(escalaId, cpf) {
+    return (await this.buscarPorEscala(escalaId)).some(a => a.cpf === cpf && a.lider);
+  },
+  /** Quem já foi líder da banda em alguma escala guardada no aparelho. */
+  async listarLideres() {
+    return [...new Set((await listarViaCursor('alocacoes')).filter(a => a.lider).map(a => a.cpf))];
   },
   async buscarPorUsuario(cpf) {
     const proprias = await listarViaCursor('alocacoes', 'por_usuario', IDBKeyRange.only(cpf));
@@ -1616,7 +1634,7 @@ const alocacoes = {
    * Salva uma alocação no Supabase (salvar_alocacao) e espelha local.
    * Sem remotoId da escala (escala ainda não sincronizada) ou sem rede,
    * grava local com pendenteSync=true; é reenviada em sincronizarPendentes.
-   * @param {{escalaId:number, cpf:string, instrumento?:string, observacoes?:string}} alocacao
+   * @param {{escalaId:number, cpf:string, instrumento?:string, observacoes?:string, lider?:boolean}} alocacao
    * @param {number} escalaRemotoId
    * @returns {Promise<{ok: boolean}>}
    */
@@ -1626,6 +1644,7 @@ const alocacoes = {
     const alocacao       = { ...pedida, escalaId: await _idAtual('escalas', pedida.escalaId) };
     const escalaRemotoId = remotoPedido ?? (alocacao.escalaId > 0 ? alocacao.escalaId : null);
     if (!escalaRemotoId) {
+      if (alocacao.lider) await this._umLiderSo(alocacao);
       await this.salvar({ ...alocacao, pendenteSync: true });
       _avisarPendencias();
       return { ok: false };
@@ -1637,8 +1656,10 @@ const alocacoes = {
         usuario_cpf_input:  alocacao.cpf,
         instrumento_input:  alocacao.instrumento ?? '',
         observacoes_input:  alocacao.observacoes ?? '',
+        lider_input:        alocacao.liderHerdado ? undefined : alocacao.lider,
       });
       if (error) throw error;
+      if (alocacao.lider) await this._umLiderSo(alocacao);
       await this.salvar({ ...alocacao, pendenteSync: false });
       await _anotarVersao(alocacao.escalaId, data?.atualizadoEm);
       return { ok: true };
@@ -1646,10 +1667,18 @@ const alocacoes = {
       const erro = _motivoRecusa(e);
       if (erro) return { ok: false, recusado: true, erro };
       console.warn('[DB 7° Tom] Sem conexão — alocação salva só localmente:', e.message);
+      if (alocacao.lider) await this._umLiderSo(alocacao);
       await this.salvar({ ...alocacao, pendenteSync: true });
       _avisarPendencias();
       return { ok: false };
     }
+  },
+
+  /** Cada escala tem um líder: quem era deixa de ser (no servidor, a mesma chamada já faz isso). */
+  async _umLiderSo({ escalaId, cpf, liderHerdado }) {
+    if (liderHerdado) return;
+    const daEscala = await listarViaCursor('alocacoes', 'por_escala', IDBKeyRange.only(escalaId));
+    for (const a of daEscala) if (a.lider && a.cpf !== cpf) await this.salvar({ ...a, lider: false });
   },
 
   /**
@@ -2413,6 +2442,32 @@ async function _apagarTudo() {
   });
 }
 
+/**
+ * Departamental e Coordenador: passa a trabalhar em outra igreja. O que foi feito
+ * na atual precisa ter sido enviado; depois o aparelho fica só com os dados da nova.
+ * @returns {Promise<{ ok: boolean, erro?: string }>}
+ */
+async function trocarIgreja(atual, nova) {
+  tentarRedeDeNovo();
+  if (await contarPendentes()) await enviarPendentes(atual);
+  if (await contarPendentes()) {
+    return { ok: false, erro: 'Há mudanças desta igreja esperando envio. Conecte à internet, espere enviar e troque de novo.' };
+  }
+  await _sincronizando?.catch(() => {});
+  const r = await _umPorVez(async () => {
+    const { error } = await escolherIgreja(nova);
+    if (error) {
+      return { ok: false, erro: faltouRede(error) ? 'Trocar de igreja precisa de internet.' : _motivoRecusa(error) ?? 'Não foi possível trocar de igreja agora. Tente de novo.' };
+    }
+    const dono = await config.get('dono');
+    await _apagarTudo();
+    if (dono) await config.set('dono', dono);
+    return { ok: true };
+  });
+  if (r.ok) await sincronizarTudo(nova);
+  return r;
+}
+
 /* ═══════════════════════════════════════════════════════════════════
    ■ EXPORTAÇÃO PÚBLICA
 ═══════════════════════════════════════════════════════════════════ */
@@ -2431,6 +2486,7 @@ export const DB = {
   apagarDadosLocais,
   apagarMenosPendentes,
   prepararDono,
+  trocarIgreja,
   temDadosLocais,
   indisponiveis,
   alteracoesBanda,

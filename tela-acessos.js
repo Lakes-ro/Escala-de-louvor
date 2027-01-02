@@ -24,27 +24,15 @@
 
 'use strict';
 
-import { nomeIgreja as formatarPath } from './igreja.js';
+import { nomeIgreja as formatarPath, textoAlcance } from './igreja.js';
 import { Auth }   from './auth.js';
 import { DB }     from './db.js';
 import { Router } from './router.js';
 import { carregarAcessos, redefinirSenhaMembro, encerrarSessoesMembro, definirAtivoMembro, excluirMembro } from './db-supabase.js';
-import { NOME_MUSICO, nomeMusico } from './funcoes.js';
+import { nomeMusico } from './funcoes.js';
+import { NOME_PAPEL, COR_PAPEL, ordemPapel, podeGerir, ehCoordenacao } from './papeis.js';
 
 const ID_TELA = 'tela-acessos';
-
-const PAPEL_LABEL = Object.freeze({
-  root:      'Administrador',
-  diretor:   'Diretor',
-  associado: 'Associado',
-  lider_banda: 'Líder de banda',
-  musico:    NOME_MUSICO,
-  convidado: 'Convidado',
-});
-const PAPEL_ORDEM = Object.freeze({ root: 0, diretor: 1, associado: 2, lider_banda: 3, musico: 4, convidado: 5 });
-const PAPEL_COR   = Object.freeze({
-  root: 'badge-evento', diretor: 'badge-evento', associado: 'badge-ensaio', lider_banda: 'badge-ensaio', musico: 'badge-culto', convidado: '',
-});
 
 /** Grupos do filtro do histórico. */
 const GRUPOS = Object.freeze({
@@ -75,7 +63,8 @@ const normalizar = (s) => (s ?? '').toLowerCase().normalize('NFD').replace(/\p{M
 const iniciais = (nome = '') =>
   nome.trim().split(/\s+/).slice(0, 2).map(p => p[0] ?? '').join('').toUpperCase();
 
-const ehRoot = () => (Auth.usuario?.funcao_id ?? Auth.usuario?.papel) === 'root';
+const meuPapel = () => Auth.usuario?.funcao_id ?? Auth.usuario?.papel;
+const ehRoot = () => meuPapel() === 'root';
 
 function dataCurta(iso) {
   if (!iso) return '';
@@ -113,14 +102,14 @@ function rotuloDia(iso) {
 
 const DIAS_7 = 7 * 86400000;
 
-/** Mesma regra do banco: root gerencia todos; líderes só Músico/Convidado. */
+/** Mesma regra do banco: cada nível gerencia os que estão abaixo. */
 function podeGerenciar(m) {
   if (m.uid === Auth.usuario?.uid) return false;
-  return ehRoot() || m.papel === 'musico' || m.papel === 'convidado' || m.papel === 'lider_banda';
+  return podeGerir(meuPapel(), m.papel);
 }
 
 /** Igrejas (paths) presentes na lista, para o filtro do administrador. */
-const igrejas = (membros) => [...new Set(membros.map(m => m.path).filter(Boolean))].sort();
+const igrejas = (membros) => [...new Set(membros.filter(m => !ehCoordenacao(m.papel)).map(m => m.path).filter(Boolean))].sort();
 
 function membrosFiltrados() {
   const { membros } = _estado.dados;
@@ -209,7 +198,7 @@ function montarArvore(membros) {
   }
   const ordenar = (lista) => {
     lista.sort((a, b) =>
-      (PAPEL_ORDEM[a.papel] ?? 9) - (PAPEL_ORDEM[b.papel] ?? 9) || a.nome.localeCompare(b.nome, 'pt-BR'));
+      ordemPapel(a.papel) - ordemPapel(b.papel) || a.nome.localeCompare(b.nome, 'pt-BR'));
     lista.forEach(n => ordenar(n.filhos));
     return lista;
   };
@@ -247,7 +236,8 @@ function htmlNo(no, termo) {
     no.cpfMascarado ? `CPF ${esc(no.cpfMascarado)}` : '',
   ].filter(Boolean).join(' · ');
 
-  const local = no.path ? `<span class="acessos-no-local">${esc(formatarPath(no.path))}</span>` : '';
+  const onde  = ehCoordenacao(no.papel) ? textoAlcance(no.alcance) : no.path ? formatarPath(no.path) : '';
+  const local = onde ? `<span class="acessos-no-local">${esc(onde)}</span>` : '';
 
   const linha = `
     <div class="acessos-no-linha ${no.ativo === false ? 'acessos-no-inativo' : ''}">
@@ -262,7 +252,7 @@ function htmlNo(no, termo) {
         <span class="acessos-no-meta">${meta}</span>
         ${local}
         <div class="membro-card-badges">
-          <span class="badge ${PAPEL_COR[no.papel] ?? ''}">${no.papel === 'musico' ? nomeMusico(_estado.funcoes.get(no.uid)) : PAPEL_LABEL[no.papel] ?? esc(no.papel)}</span>
+          <span class="badge ${COR_PAPEL[no.papel] ?? ''}">${no.papel === 'musico' ? nomeMusico(_estado.funcoes.get(no.uid)) : NOME_PAPEL[no.papel] ?? esc(no.papel)}</span>
           ${status.join('')}
           ${no.contaDupla ? '<span class="badge acessos-badge-aviso" title="Este CPF tem duas contas">2 contas neste CPF</span>' : ''}
           ${total ? `<span class="badge">${total} ${total === 1 ? 'cadastrado' : 'cadastrados'}</span>` : ''}
@@ -300,7 +290,7 @@ function htmlCascata(membros) {
 /* ═══════════════════════════════════════════════════════════════════
    ■ HISTÓRICO
 ═══════════════════════════════════════════════════════════════════ */
-const papelTexto = (p) => PAPEL_LABEL[p] ?? p;
+const papelTexto = (p) => NOME_PAPEL[p] ?? p;
 
 function descreverEvento(r) {
   const ator = `<strong>${esc(r.atorNome ?? (r.atorUid ? 'Conta removida' : 'Sistema'))}</strong>`;
@@ -458,7 +448,8 @@ async function renderizar() {
   };
 
   const regraCascata = ehRoot()
-    ? 'Como administrador você vê e controla todas as igrejas. Você cadastra os líderes (Diretor e Associado) e escolhe a igreja de cada um; cada líder cadastra os instrumentistas, vocais e convidados da própria igreja.'
+    ? 'Como administrador você vê e controla todas as igrejas. Você cadastra o Departamental, o Coordenador, o Diretor e o Associado e escolhe as igrejas de cada um. Cada nível cuida dos que estão abaixo dele.'
+    : ehCoordenacao(meuPapel()) ? 'Você cadastra e gerencia quem está abaixo de você nesta igreja, inclusive o Diretor e o Associado. Para ver outra igreja, troque no alto da tela.'
     : 'Você cadastra e gerencia os instrumentistas, vocais e convidados da sua igreja. Para novos líderes ou mudanças de líder, abra um chamado na aba Suporte.';
 
   tela.innerHTML = `

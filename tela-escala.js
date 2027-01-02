@@ -25,6 +25,7 @@ import { htmlFolhaEscala } from './impressao-escala.js';
 import { EH_IOS } from './aparelho.js';
 import { oQueFaco, htmlLinksMusica, htmlDicaLinks } from './links-musica.js';
 import { htmlOpcoesFuncoes } from './funcoes.js';
+import { htmlOpcoesLider, definirLider } from './lider-banda.js';
 import { usoDasMusicas, textoUso } from './uso-musica.js';
 
 const ID_TELA = 'tela-escala';
@@ -364,7 +365,7 @@ function htmlItemMembro(alocacao, usuario, podeGerenciar, idEscala) {
     <li class="escala-membro-item" data-cpf="${esc(alocacao.cpf)}">
       <span class="membro-avatar" aria-hidden="true">${esc(_iniciais(nome))}</span>
       <div class="membro-info">
-        <span class="membro-nome">${esc(nome)}</span>
+        <span class="membro-nome">${esc(nome)}${alocacao.lider ? ' <span class="badge badge-ensaio">Líder da banda</span>' : ''}</span>
         <span class="membro-instrumento">${esc(instrumento)}${alocacao.herdada
           ? ` · <span class="membro-via">via ${esc(Agenda.rotuloCulto('sabado-manha'))}</span>` : ''}</span>
       </div>
@@ -381,7 +382,7 @@ function htmlItemMembro(alocacao, usuario, podeGerenciar, idEscala) {
   `;
 }
 
-function htmlSecaoEquipe(alocacoes, usuarios, podeGerenciar, idEscala) {
+function htmlSecaoEquipe(alocacoes, usuarios, podeGerenciar, idEscala, opcoesLider = '') {
   const lista = alocacoes.length
     ? `<ul class="escala-membros-lista" role="list" aria-label="Membros escalados">
         ${alocacoes.map(a => {
@@ -405,6 +406,12 @@ function htmlSecaoEquipe(alocacoes, usuarios, podeGerenciar, idEscala) {
           </button>
         ` : ''}
       </div>
+      ${podeGerenciar ? `
+        <div class="campo-grupo">
+          <label class="campo-label" for="sel-lider-banda">Líder da banda nesta escala</label>
+          <select id="sel-lider-banda" class="cifra-tom-select">${opcoesLider}</select>
+          <span class="campo-dica">Pode ajustar tom, músicas, ordem e observações só desta escala.</span>
+        </div>` : ''}
       ${lista}
     </section>
   `;
@@ -812,7 +819,7 @@ async function _compartilharWhatsApp(escala) {
   }
   if (alocs.length) {
     linhas.push('', '*Equipe*');
-    alocs.forEach(a => linhas.push(`• ${nomeDe(a.cpf)}${a.instrumento ? ' — ' + a.instrumento : ''}`));
+    alocs.forEach(a => linhas.push(`• ${nomeDe(a.cpf)}${a.instrumento ? ' — ' + a.instrumento : ''}${a.lider ? ' (líder da banda)' : ''}`));
   }
   if (atual.tipoCulto === 'sabado-manha') linhas.push('', `Quem está nesta escala participa do ${Agenda.rotuloCulto('ensaio-sexta')}.`);
   if (atual.observacoes) linhas.push('', atual.observacoes);
@@ -885,9 +892,9 @@ async function renderizar(params = {}, { silencioso = false } = {}) {
       : [];
 
     const podeGer = Auth.podeGerenciar();
-    // Líder de banda conduz (tom, músicas, observações) só nas escalas em que está.
-    const podeConduzir = podeGer
-      || (Auth.ehLiderBanda() && alocacoesRaw.some(a => a.cpf === Auth.usuario?.cpf));
+    // O líder da banda conduz (tom, músicas, observações) só a escala em que foi escolhido.
+    const podeConduzir = podeGer || alocacoesRaw.some(a => a.lider && a.cpf === Auth.usuario?.cpf);
+    const opcoesLider  = podeGer ? await htmlOpcoesLider({ tipoCulto: escala.tipoCulto, dataISO: escala.dataISO, alocacoes: alocacoesRaw }) : '';
     const indisp = podeConduzir ? await _indisponiveisNaData(escala.dataISO) : new Map();
 
     const minhaAlocacao = alocacoesRaw.find(a => a.cpf === Auth.usuario?.cpf);
@@ -898,7 +905,7 @@ async function renderizar(params = {}, { silencioso = false } = {}) {
         ${htmlCabecalho(escala, null, podeGer)}
         ${htmlAlertas(alertas)}
         ${htmlSecaoMusicas(musicasValidas, podeConduzir, escalaId, escala.tons, tiposLink)}
-        ${htmlSecaoEquipe(alocacoesRaw, usuarios, podeGer, escalaId)}
+        ${htmlSecaoEquipe(alocacoesRaw, usuarios, podeGer, escalaId, opcoesLider)}
         ${podeConduzir ? htmlIndisponiveis(indisp, usuarios) : ''}
         ${htmlObservacoes(escala.observacoes, podeConduzir, escalaId)}
       </div>
@@ -1019,6 +1026,16 @@ function _vincularEventos(tela, escala) {
 
   tela.querySelector('#btn-adicionar-musica')
     ?.addEventListener('click', () => _abrirModalAdicionarMusica(tela, escala.id));
+
+  tela.querySelector('#sel-lider-banda')?.addEventListener('change', async ev => {
+    const nome = ev.target.value && ev.target.selectedOptions[0].textContent.trim();
+    ev.target.disabled = true;
+    const r = await definirLider(escala.id, ev.target.value)
+      .catch(e => { console.error('[TelaEscala] Erro ao definir o líder:', e); return { recusado: true, erro: 'Não foi possível trocar o líder. Tente de novo.' }; });
+    if (r.ok) window.__7tomToast?.exibir(nome ? `Líder da banda: ${nome}.` : 'Escala sem líder escolhido.', 'sucesso');
+    else _avisarNaoEnviado(r, 'Sem conexão — líder salvo no aparelho, será enviado depois.');
+    renderizar({ id: String(escala.id) });
+  });
 
   tela.querySelector('#btn-alocar-membro')
     ?.addEventListener('click', () => _abrirModalAlocar(tela, escala.id));

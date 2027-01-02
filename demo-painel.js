@@ -110,7 +110,7 @@ function pintarFaixa() {
    ■ GUIA "COMO USAR O SISTEMA"
 ═══════════════════════════════════════════════════════════════════ */
 
-/** Próximo culto de sábado: a escala da Banda Maranata, onde estão o líder de banda e a musicista da demo. */
+/** Próximo culto de sábado: a escala da Banda Maranata, onde estão o líder da banda e a musicista da demo. */
 async function escalaDaVez() {
   const hoje = Agenda.paraISO(new Date());
   const minhas = (await DB.escalas.listarFuturas()).filter(e => e.tipoCulto === 'sabado-manha' && e.dataISO >= hoje);
@@ -140,10 +140,10 @@ const PASSOS = [
     texto: 'Em ensaios extras e eventos especiais, cada um responde se vai, talvez ou não pode. Toque em uma resposta: depois ela aparece para o líder.' },
   { perfil: 'musico', rota: 'perfil', alvo: '[aria-labelledby="titulo-indisp"]', titulo: 'Avisar que não pode',
     texto: 'Nos cultos, quem está escalado já conta com presença. Se não puder, a pessoa marca a data aqui e a liderança vê o aviso.' },
-  { perfil: 'banda', rota: 'escala', params: naEscala, alvo: '[aria-labelledby="titulo-obs"]', titulo: 'O líder de banda conduz',
-    texto: 'Nos cultos em que está escalado, ele ajusta tom, ordem, músicas e observações. Não escala pessoas nem vê dados de cadastro.' },
+  { perfil: 'banda', rota: 'escala', params: naEscala, alvo: '[aria-labelledby="titulo-obs"]', titulo: 'O líder da banda conduz',
+    texto: 'Quem monta a escala escolhe o líder, e pode mudar a cada culto. Só naquela escala, ele ajusta tom, ordem, músicas e observações. Não escala pessoas nem vê dados de cadastro.' },
   { perfil: 'lider', rota: 'dashboard', alvo: '[aria-labelledby="titulo-alteracoes-banda"]', titulo: 'O líder geral fica sabendo',
-    texto: 'O que o líder de banda mudou aparece no início do líder geral, com data e hora.' },
+    texto: 'O que o líder da banda mudou aparece no início do líder geral, com data e hora.' },
   { perfil: 'lider', rota: 'geral', alvo: '#geral-pendencias', titulo: 'O que precisa de atenção',
     texto: 'A visão geral reúne as pendências: culto sem escala, sem música, instrumento faltando ou alguém escalado que avisou que não pode. Ela já mostra quem está livre para cobrir.' },
   { perfil: 'lider', rota: 'geral', alvo: '#geral-conflitos', titulo: 'Conflitos de horário',
@@ -161,7 +161,7 @@ const CHECKLIST = {
     ['tour', 'Fiz o tour inteiro uma vez'], ['tela', 'Testei o aparelho na TV ou no projetor'], ['bateria', 'Aparelho carregado e notificações silenciadas'],
   ],
   'Durante a reunião': [
-    ['visoes', 'Mostrei as três visões: líder geral, líder de banda e instrumentista e vocal'], ['cifra', 'Abri a cifra no tom da escala'],
+    ['visoes', 'Mostrei as três visões: líder geral, líder da banda e instrumentista e vocal'], ['cifra', 'Abri a cifra no tom da escala'],
     ['resposta', 'Respondi a um convite como instrumentista e vocal e mostrei no líder geral'], ['conflito', 'Mostrei os conflitos e quem pode cobrir'],
     ['congresso', 'Mostrei o congresso'], ['planilha', 'Baixei a planilha'], ['opiniao', 'Perguntei o que falta para a realidade dele'],
   ],
@@ -189,7 +189,7 @@ function criarGuia() {
       <ol>${PASSOS.map((p, i) => `<li><button type="button" data-passo="${i}">${esc(p.titulo)}<span>${esc(PERFIS[p.perfil].rotulo)}</span></button></li>`).join('')}</ol>
       <h3>O sistema faz sozinho</h3>
       ${lista(['Monta a agenda de cultos e ensaio de cada semana', 'Põe no ensaio de sexta quem toca no sábado', 'Abre a cifra no tom escolhido para o culto',
-        'Avisa quando a pessoa não pode na data, falta escala ou uma música se repete no mesmo dia', 'Conta ao líder geral o que o líder de banda mudou',
+        'Avisa quando a pessoa não pode na data, falta escala ou uma música se repete no mesmo dia', 'Conta ao líder geral o que o líder da banda mudou',
         'Guarda tudo no aparelho para abrir sem internet'])}
       <h3>Alguém precisa fazer</h3>
       ${lista(['Cadastrar as pessoas e definir o papel de cada uma', 'Criar a escala, escolher músicas e escalar a equipe', 'Cadastrar cifras e links de partitura',

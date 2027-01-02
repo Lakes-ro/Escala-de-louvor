@@ -21,7 +21,8 @@ import { DB }       from './db.js';
 import { Agenda }   from './agenda.js';
 import { esc } from './seguranca.js';
 import { abrirCopiaSeguranca } from './copia-seguranca.js';
-import { NOME_MUSICO, nomeMusico, htmlCamposFuncoes, lerFuncoes } from './funcoes.js';
+import { NOME_PAPEL, ehCoordenacao } from './papeis.js';
+import { nomeMusico, htmlCamposFuncoes, lerFuncoes } from './funcoes.js';
 
 const ID_TELA = 'tela-perfil';
 
@@ -38,16 +39,6 @@ const IC = Object.freeze({
   escudo:    `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>`,
   olhoAberto:`<svg viewBox="0 0 24 24" fill="none" width="20" height="20" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>`,
   olhoFechado:`<svg viewBox="0 0 24 24" fill="none" width="20" height="20" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>`,
-});
-
-const NOME_PAPEL = Object.freeze({
-  lider:     'Líder',
-  diretor:   'Diretor de Louvor',
-  associado: 'Associado',
-  lider_banda: 'Líder de banda',
-  musico:    NOME_MUSICO,
-  convidado: 'Convidado',
-  root:      'Administrador',
 });
 
 /* ═══════════════════════════════════════════════════════════════════
@@ -100,7 +91,7 @@ function htmlCabecalhoPerfil(usuario) {
       </div>
     </div>
 
-    ${ehRoot ? '' : `
+    ${ehRoot || ehCoordenacao(usuario.papel) ? '' : `
     <div class="perfil-card">
       <div class="perfil-card-linha">
         <span class="perfil-card-rotulo">Toca ou canta</span>
@@ -304,7 +295,7 @@ function htmlFormEdicao(usuario) {
               autocomplete="name" />
           </div>
 
-          ${usuario.funcao_id === 'root' ? '' : `
+          ${usuario.funcao_id === 'root' || ehCoordenacao(usuario.papel) ? '' : `
           ${htmlCamposFuncoes(usuario.instrumentos)}`}
 
           <div class="modal-rodape">

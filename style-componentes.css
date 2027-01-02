@@ -2747,3 +2747,26 @@ input::-webkit-date-and-time-value {
   background-position: right 12px center;
   background-size: 18px;
 }
+
+/* ── Igreja em que o Departamental ou Coordenador está (igreja-ativa.js) ── */
+.barra-igreja {
+  display: flex; align-items: center; gap: var(--esp-3);
+  padding: var(--esp-2) var(--esp-4);
+  background: var(--cor-superfice); border-bottom: 1px solid var(--cor-borda);
+  color: var(--cor-texto-secundario); font-size: var(--texto-sm);
+}
+.barra-igreja strong { color: var(--cor-texto-principal); }
+.barra-igreja button { margin-left: auto; flex: none; }
+.lista-igrejas { list-style: none; margin: 0; padding: 0; }
+.lista-igrejas button {
+  display: block; width: 100%; min-height: 44px; padding: var(--esp-2) var(--esp-3);
+  text-align: left; font: inherit; color: var(--cor-texto-principal);
+  background: none; border: 0; border-bottom: 1px solid var(--cor-borda); cursor: pointer;
+}
+.lista-igrejas button:hover, .lista-igrejas [aria-current] { background: var(--cor-fundo-alt); }
+.alcance-lista { margin: var(--esp-2) 0; }
+.alcance-lista summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-size: var(--texto-sm); }
+.alcance-lista .checkbox-grupo { max-height: 240px; overflow-y: auto; }
+.checkbox-grupo + .campo-dica { display: block; margin-top: var(--esp-2); }
+[data-campo-igreja][hidden], [data-campo-funcoes][hidden], [data-alcance][hidden] { display: none; }
+@media print { .barra-igreja { display: none; } }
