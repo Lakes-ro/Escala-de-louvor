@@ -167,6 +167,13 @@ const FUNCOES = {
       musicaIds, observacoes, atualizadoEm: agora(),
     });
   },
+  /** Como no banco: se a escala mudou depois da versão informada, não grava e devolve a atual. */
+  api_salvar_escala_conferindo({ versao_input, ...a }) {
+    sessao(a.token_input);
+    const e = achar('escalas', a.escala_id_input, 'Escala');
+    if ((e.atualizadoEm ?? null) !== versao_input) return { mudou: true, escala: e };
+    return { mudou: false, escala: FUNCOES.api_salvar_escala(a) };
+  },
   api_excluir_escala({ token_input, escala_id_input }) {
     exigeGestor(sessao(token_input));
     base().escalas = base().escalas.filter(e => e.id !== escala_id_input);
@@ -204,12 +211,19 @@ const FUNCOES = {
   api_salvar_evento(a) {
     const u = sessao(a.token_input); exigeGestor(u);
     if (!texto(a.titulo_input, 120) || !a.data_iso_input) falhar('Título e data são obrigatórios.');
-    const e = {
-      id: novoId(), tipo: a.tipo_input, titulo: texto(a.titulo_input, 120), dataISO: a.data_iso_input, horaInicio: texto(a.hora_inicio_input, 5),
-      local: texto(a.local_input, 120), descricao: texto(a.descricao_input, 2000), aberto: true, criadorUid: u.uid, respostas: [],
+    const campos = {
+      tipo: a.tipo_input, titulo: texto(a.titulo_input, 120), dataISO: a.data_iso_input, horaInicio: texto(a.hora_inicio_input, 5),
+      local: texto(a.local_input, 120), descricao: texto(a.descricao_input, 2000),
     };
+    if (a.evento_id_input != null) return Object.assign(achar('eventos', a.evento_id_input, 'Evento'), campos);
+    const e = { id: novoId(), ...campos, aberto: true, criadorUid: u.uid, respostas: [] };
     base().eventos.push(e);
     return e;
+  },
+  api_excluir_evento({ token_input, evento_id_input }) {
+    exigeGestor(sessao(token_input));
+    base().eventos = base().eventos.filter(e => e.id !== evento_id_input);
+    return null;
   },
   api_definir_inscricoes(a) {
     exigeGestor(sessao(a.token_input));

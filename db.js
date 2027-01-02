@@ -358,6 +358,7 @@ const _REMOCOES = {
   alocacao: { oque: 'A retirada da escala',       rpc: (r) => supabase.rpc('remover_alocacao', { escala_id_input: r.id, usuario_cpf_input: r.cpf }) },
   resposta: { oque: 'A mudança da sua resposta',  rpc: (r) => supabase.rpc('remover_resposta', { evento_id_input: r.id, usuario_cpf_input: r.cpf }) },
   musica:   { oque: 'A exclusão da música',       rpc: (r) => supabase.rpc('deletar_musica',   { musica_id_input: r.id }) },
+  evento:   { oque: 'A exclusão do evento',       rpc: (r) => supabase.rpc('deletar_evento',   { evento_id_input: r.id }) },
   encerrar: { oque: 'O fim das inscrições',       rpc: (r) => supabase.rpc('encerrar_evento',  { evento_id_input: r.id }) },
   escala:   { oque: 'A exclusão da escala',       rpc: (r) => supabase.rpc('deletar_escala',   { escala_id_input: r.id }), antes: _escalaMudouDepois },
   indisponivel: {
@@ -1174,6 +1175,15 @@ async function _anotarVersao(escalaId, versao) {
   if (e) await executar('escalas', 'readwrite', (tx) => tx.objectStore('escalas').put({ ...e, versaoServidor: versao }));
 }
 
+/** Os campos da escala como o servidor a devolveu. */
+const _escalaDaEquipe = (linha) => _retrato({
+  tipoCulto: linha.tipo_culto, titulo: linha.titulo, dataISO: linha.data_iso, horaInicio: linha.hora_inicio ?? '',
+  musicaIds: (linha.musica_ids ?? []).map(Number), observacoes: linha.observacoes ?? '',
+}, CAMPOS_ESCALA);
+
+const _avisarEscalaJunta = (escala) =>
+  _avisarJuncao(`A escala de ${_dataBR(escala.dataISO)} também foi mudada por outra pessoa. Juntamos as duas versões; confira se ficou certo.`);
+
 const escalas = {
   async buscarPorId(idPedido) {
     const id = await _idAtual('escalas', idPedido);
@@ -1358,6 +1368,22 @@ const escalas = {
    */
   salvarRemoto(escala, path) { return _umPorVez(() => this._salvar(escala, path)); },
 
+  /**
+   * Muda só alguns campos da escala. `mudanca` recebe a escala como está no
+   * momento de salvar (depois do que já esperava na vez) e devolve os campos
+   * novos, ou null se não há o que mudar. Use isto, e não uma cópia da
+   * escala lida antes: dois toques seguidos desfariam o primeiro.
+   * @param {(escala: Object) => Object|null} mudanca
+   */
+  mudar(id, mudanca, path) {
+    return _umPorVez(async () => {
+      const atual = await this.buscarPorId(id);
+      if (!atual) return { ok: false, recusado: true, erro: 'Esta escala não existe mais. Ela pode ter sido excluída por outra pessoa.' };
+      const campos = mudanca(atual);
+      return campos ? this._salvar({ ...atual, ...campos }, path) : { ok: true, escala: atual };
+    });
+  },
+
   async _salvar(pedida, path) {
     const id     = pedida.id != null ? await _idAtual('escalas', pedida.id) : _novoIdTemporario();
     const antes  = pedida.id != null ? await this.buscarPorId(id) : null;
@@ -1386,14 +1412,20 @@ const escalas = {
       if (r.recusado) await executar('escalas', 'readwrite', (tx) => tx.objectStore('escalas').put(antes));
       return r;
     }
-    const r = await this._enviar(escala, path);
+    const r = await this._enviar(escala, path, _baseDe(antes, CAMPOS_ESCALA));
     return r.semRede ? guardar() : r;
   },
 
-  /** Manda ao servidor e grava o resultado. { semRede } = nada mudou no aparelho. */
-  async _enviar(escala, path) {
+  /**
+   * Manda ao servidor e grava o resultado. { semRede } = nada mudou no aparelho.
+   * Se outra pessoa mudou a escala depois da versão deste aparelho, o servidor
+   * não grava e devolve a dela: as duas são juntadas a partir da `base` (como
+   * a escala estava antes da minha mudança) e enviadas de novo.
+   */
+  async _enviar(escala, path, base = null, tentativa = 1) {
     try {
       const { data, error } = await supabase.rpc('salvar_escala', {
+        versao_input:      base && tentativa <= 4 ? escala.versaoServidor : null,
         escala_id_input:   escala.remotoId ?? null,
         tipo_input:        escala.tipo ?? 'culto',
         tipo_culto_input:  escala.tipoCulto ?? null,
@@ -1408,6 +1440,16 @@ const escalas = {
       if (error) throw error;
       const linha = _unico(data);
       if (!linha?.id) throw new Error('Resposta vazia do servidor.');
+
+      if (linha.mudou) {
+        const daEquipe = _escalaDaEquipe(linha);
+        const j = juntarCampos(escala, daEquipe, base, CAMPOS_ESCALA);
+        const r = await this._enviar({
+          ...escala, ...j.valor, tons: _comTonsPendentes(linha.tons, escala.tonsPendentes), versaoServidor: linha.atualizado_em,
+        }, path, daEquipe, tentativa + 1);
+        if (r.ok && j.juntou) _avisarEscalaJunta(r.escala);
+        return r;
+      }
 
       const idFinal = Number(linha.id);
       await this.salvar({
@@ -1466,12 +1508,10 @@ const escalas = {
 
     let envio = minha;
     let aviso = false;
+    let daEquipe = null;
     if (atual) {
-      const daEquipe = _retrato({
-        tipoCulto: atual.tipo_culto, titulo: atual.titulo, dataISO: atual.data_iso, horaInicio: atual.hora_inicio ?? '',
-        musicaIds: (atual.musica_ids ?? []).map(Number), observacoes: atual.observacoes ?? '',
-      }, CAMPOS_ESCALA);
-      envio = { ...minha, remotoId: Number(atual.id) };
+      daEquipe = _escalaDaEquipe(atual);
+      envio = { ...minha, remotoId: Number(atual.id), versaoServidor: atual.atualizado_em };
       if (base) {
         const j = juntarCampos(minha, daEquipe, base, CAMPOS_ESCALA);
         envio = { ...envio, ...j.valor };
@@ -1479,8 +1519,8 @@ const escalas = {
       }
       envio.tons = _comTonsPendentes(atual.tons, minha.tonsPendentes);
     }
-    const r = await this._enviar(envio, path);
-    if (r.ok && aviso) _avisarJuncao(`A escala de ${_dataBR(envio.dataISO)} também foi mudada por outra pessoa. Juntamos as duas versões; confira se ficou certo.`);
+    const r = await this._enviar(envio, path, daEquipe);
+    if (r.ok && aviso) _avisarEscalaJunta(envio);
     return r.semRede ? { ok: false, escala: minha } : r;
   },
 
@@ -1775,7 +1815,7 @@ const eventos = {
     }
 
     const naFila     = await _remocoesNaFila();
-    const lista      = data ?? [];
+    const lista      = (data ?? []).filter(r => !naFila.has(_chaveRemocao('evento', Number(r.id))));
     const limite     = _dataLimite(DIAS_RETENCAO);
     const idsRemotos = new Set(lista.map(r => Number(r.id)));
     const db         = await abrirConexao();
@@ -1856,8 +1896,8 @@ const eventos = {
   },
 
   /**
-   * Cria um evento no Supabase (salvar_evento) e espelha localmente.
-   * Eventos não são editados depois de criados (só encerrados). Respostas
+   * Cria ou edita um evento no Supabase (salvar_evento) e espelha localmente.
+   * As respostas continuam com ele quando é editado. Respostas
    * dadas enquanto o evento ainda tinha ID temporário são movidas e
    * reenviadas com o ID definitivo.
    * @param {Object} evento
@@ -1881,6 +1921,7 @@ const eventos = {
 
     try {
       const { data, error } = await supabase.rpc('salvar_evento', {
+        evento_id_input:   base.remotoId ?? null,
         tipo_input:        base.tipo,
         titulo_input:      base.titulo,
         data_iso_input:    base.dataISO,
@@ -1916,8 +1957,18 @@ const eventos = {
       for (const r of filhas) await respostas._salvar({ ...r, eventoId: idFinal }, idFinal);
     }
     // Só depois das respostas: com as inscrições encerradas, o servidor não as aceitaria.
-    if (evento.aberto === false) await _enviarOuEnfileirar({ tipo: 'encerrar', id: idFinal });
+    if (evento.aberto === false && evento.remotoId == null) await _enviarOuEnfileirar({ tipo: 'encerrar', id: idFinal });
     return this.buscarPorId(idFinal);
+  },
+
+  /** Exclui o evento e as respostas dele. Sem internet, some daqui e a exclusão vai para a fila. */
+  async removerRemoto(idPedido) {
+    const evento = await this.buscarPorId(idPedido);
+    if (!evento) return { ok: true };
+    const r = evento.remotoId == null ? { ok: true } : await _removerOuEnfileirar({ tipo: 'evento', id: Number(evento.remotoId) });
+    if (!r.recusado) await this.remover(evento.id);
+    _avisarPendencias();
+    return r;
   },
 
   /**
@@ -1949,14 +2000,16 @@ const eventos = {
         evento = await this.buscarPorId(id);
         if (!evento?.pendenteSync) return { ok: true };
         // O envio anterior pode ter chegado sem a resposta voltar: não cria em dobro.
-        const igual = remotos.find(x => x.titulo === evento.titulo && x.data_iso === evento.dataISO && x.tipo === evento.tipo
+        const igual = evento.remotoId == null && remotos.find(x => x.titulo === evento.titulo && x.data_iso === evento.dataISO && x.tipo === evento.tipo
           && (x.hora_inicio ?? '') === (evento.horaInicio ?? '') && x.criador_cpf === evento.criadorCPF);
         if (igual) { await this._gravarEnviado(evento, Number(igual.id), path); return { ok: true }; }
         return this._salvar(evento, path);
       });
       if (r.recusado) {
-        await this.remover(evento.id);
-        _avisarRecusa(`A criação de "${evento.titulo}"`, r.erro);
+        // Edição recusada: a próxima leitura traz a versão que vale para todos.
+        if (evento.remotoId == null) await this.remover(evento.id);
+        else await this.salvar({ ...evento, pendenteSync: false });
+        _avisarRecusa(`${evento.remotoId == null ? 'A criação de' : 'A mudança em'} "${evento.titulo}"`, r.erro);
       }
     }
     await respostas.sincronizarPendentes();

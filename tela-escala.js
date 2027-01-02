@@ -208,14 +208,10 @@ function _abrirModalEditarEscala(tela, escala) {
     if (btn) { btn.disabled = true; btn.textContent = 'Salvando…'; }
 
     try {
-      const atualizada = {
-        ...escala,
-        tipoCulto:  fd.get('tipoCulto'),
-        titulo:     (fd.get('titulo') ?? '').trim(),
-        dataISO,
-        horaInicio: fd.get('horaInicio') ?? '',
-      };
-      const resultado = await DB.escalas.salvarRemoto(atualizada, Auth.usuario?.path);
+      // Só o que a pessoa mudou nesta janela: o resto pode ter sido mudado por outra enquanto isso.
+      const nova = { tipoCulto: fd.get('tipoCulto'), titulo: (fd.get('titulo') ?? '').trim(), dataISO, horaInicio: fd.get('horaInicio') ?? '' };
+      const mudados = Object.fromEntries(Object.entries(nova).filter(([campo, valor]) => valor !== (escala[campo] ?? '')));
+      const resultado = await DB.escalas.mudar(escala.id, () => (Object.keys(mudados).length ? mudados : null), Auth.usuario?.path);
 
       if (resultado.recusado) {
         if (erroEl) { erroEl.textContent = resultado.erro; erroEl.hidden = false; }
@@ -250,7 +246,7 @@ function _avisarNaoEnviado(resultado, semInternet) {
 function htmlAlertas(alertas) {
   if (!alertas.length) return '';
   const items = alertas.map(a =>
-    `<li>Música ID <strong>${a.musicaId}</strong> aparece em mais de uma escala hoje.</li>`
+    `<li><strong>${esc(a.nome)}</strong>: ${esc(a.titulos.join(' e '))}.</li>`
   ).join('');
   return `
     <div class="escala-alerta" role="alert">
@@ -576,14 +572,8 @@ function _vincularSelecaoMusica(lista, escalaId, fechar) {
     btn.textContent = 'Adicionando…';
 
     try {
-      const escala = await DB.escalas.buscarPorId(escalaId);
-      if (!escala) return;
-
-      const idsAtuais = new Set(escala.musicaIds ?? []);
-      idsAtuais.add(musicaId);
-      escala.musicaIds = [...idsAtuais];
-
-      const resultado = await DB.escalas.salvarRemoto(escala, Auth.usuario?.path);
+      const resultado = await DB.escalas.mudar(escalaId,
+        e => ({ musicaIds: [...new Set([...(e.musicaIds ?? []), musicaId])] }), Auth.usuario?.path);
       if (!resultado.ok) {
         _avisarNaoEnviado(resultado, 'Sem conexão — salvo no aparelho, será enviado depois.');
       }
@@ -882,17 +872,13 @@ async function renderizar(params = {}, { silencioso = false } = {}) {
 
     const musicasValidas = musicas.filter(Boolean);
 
-    const isoHoje = Agenda.paraISO(new Date());
-    const escalasHoje = escala.dataISO === isoHoje
-      ? await DB.escalas.listarPorPeriodo(escala.dataISO, escala.dataISO)
-      : [];
-
-    const alertas = escalasHoje.length > 1
-      ? Agenda.verificarRepeticoes(escalasHoje.map(e => ({
+    const escalasDoDia = await DB.escalas.listarPorPeriodo(escala.dataISO, escala.dataISO);
+    const alertas = escalasDoDia.length > 1
+      ? Agenda.verificarRepeticoes(escalasDoDia.map(e => ({
           dataISO:  e.dataISO,
-          titulo:   e.titulo,
+          titulo:   e.titulo || Agenda.rotuloCulto(e.tipoCulto),
           musicaIds: e.musicaIds ?? [],
-        })))
+        }))).map(a => ({ ...a, nome: musicasValidas.find(m => m.id === a.musicaId)?.titulo })).filter(a => a.nome)
       : [];
 
     const podeGer = Auth.podeGerenciar();
@@ -924,7 +910,14 @@ async function renderizar(params = {}, { silencioso = false } = {}) {
 
     // Enquanto buscava, a pessoa pode ter começado a escrever ou aberto uma janela: não apaga.
     if (silencioso && _ocupada(tela)) return;
-    if (trocarConteudo(tela, html, { seMudou: silencioso })) _vincularEventos(tela, escala);
+    // Observação digitada e ainda não salva continua na caixa quando o resto da tela muda.
+    const obs = tela.querySelector('#campo-observacoes');
+    const rascunho = obs && obs.value !== obs.defaultValue ? obs.value : null;
+    if (trocarConteudo(tela, html, { seMudou: silencioso })) {
+      const nova = tela.querySelector('#campo-observacoes');
+      if (rascunho != null && nova) nova.value = rascunho;
+      _vincularEventos(tela, escala);
+    }
 
   } catch (erro) {
     if (erro.message === ESCALA_SUMIU) console.warn('[TelaEscala 7° Tom]', erro.message);
@@ -996,10 +989,9 @@ function _vincularEventos(tela, escala) {
     btn.addEventListener('click', async () => {
       const escId   = Number(btn.dataset.escalaId);
       const musId   = Number(btn.dataset.musicaId);
-      const escala  = await DB.escalas.buscarPorId(escId);
-      if (!escala) return;
-      escala.musicaIds = (escala.musicaIds ?? []).filter(id => id !== musId);
-      const resultado = await DB.escalas.salvarRemoto(escala, Auth.usuario?.path);
+      btn.disabled = true;
+      const resultado = await DB.escalas.mudar(escId,
+        e => ({ musicaIds: (e.musicaIds ?? []).filter(id => id !== musId) }), Auth.usuario?.path);
       if (!resultado.ok) {
         _avisarNaoEnviado(resultado, 'Sem conexão — removida no aparelho, será enviado depois.');
       }
@@ -1011,14 +1003,14 @@ function _vincularEventos(tela, escala) {
     btn.addEventListener('click', async () => {
       const escId = Number(btn.dataset.escalaId);
       const musId = Number(btn.dataset.musicaId);
-      const atual = await DB.escalas.buscarPorId(escId);
-      if (!atual) return;
-      const ids = [...(atual.musicaIds ?? [])];
-      const i = ids.indexOf(musId);
-      if (i <= 0) return;
-      [ids[i - 1], ids[i]] = [ids[i], ids[i - 1]];
-      atual.musicaIds = ids;
-      const resultado = await DB.escalas.salvarRemoto(atual, Auth.usuario?.path);
+      btn.disabled = true;
+      const resultado = await DB.escalas.mudar(escId, e => {
+        const ids = [...(e.musicaIds ?? [])];
+        const i = ids.indexOf(musId);
+        if (i <= 0) return null;
+        [ids[i - 1], ids[i]] = [ids[i], ids[i - 1]];
+        return { musicaIds: ids };
+      }, Auth.usuario?.path);
       if (!resultado.ok) {
         _avisarNaoEnviado(resultado, 'Sem conexão — ordem salva no aparelho, será enviada depois.');
       }
@@ -1064,12 +1056,15 @@ function _vincularEventos(tela, escala) {
     const obs   = tela.querySelector('#campo-observacoes')?.value ?? '';
 
     try {
-      const escala = await DB.escalas.buscarPorId(escId);
-      if (!escala) throw new Error('Escala não encontrada.');
-      escala.observacoes = obs;
-      const resultado = await DB.escalas.salvarRemoto(escala, Auth.usuario?.path);
+      const resultado = await DB.escalas.mudar(escId, () => ({ observacoes: obs }), Auth.usuario?.path);
 
       if (resultado.recusado) { _avisarNaoEnviado(resultado); return; }
+
+      const caixa = tela.querySelector('#campo-observacoes');
+      if (caixa) {
+        caixa.defaultValue = resultado.escala?.observacoes ?? obs;   // salvo: deixa de ser rascunho
+        if (caixa.value === obs) caixa.value = caixa.defaultValue;   // pode ter vindo junto o que outra pessoa escreveu
+      }
 
       _mostrarFeedback(ev.target, 'Salvo!');
       window.__7tomToast?.exibir(

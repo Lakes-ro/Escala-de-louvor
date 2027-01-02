@@ -39,6 +39,8 @@ const IC = Object.freeze({
   equipe:     `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>`,
   check:      `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>`,
   lock:       `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>`,
+  editar:     `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>`,
+  lixo:       `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>`,
   evento:     `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>`,
 });
 
@@ -144,6 +146,10 @@ function htmlCardEvento(evento, minhaResposta, totalConfirmados, podeGer, respos
   const acoesGestor = podeGer
     ? `
       <div class="evento-acoes-gestor">
+        <button class="btn-acao-pequeno btn-editar-evento" type="button" data-evento-id="${evento.id}"
+          aria-label="Editar ${esc(evento.titulo)}">${IC.editar} Editar</button>
+        <button class="btn-acao-pequeno btn-excluir-evento" type="button" data-evento-id="${evento.id}"
+          aria-label="Excluir ${esc(evento.titulo)}">${IC.lixo} Excluir</button>
         ${evento.aberto ? `
           <button class="btn-acao-pequeno btn-encerrar-inscricoes"
             type="button" data-evento-id="${evento.id}"
@@ -194,14 +200,15 @@ function htmlCardEvento(evento, minhaResposta, totalConfirmados, podeGer, respos
   `;
 }
 
-function htmlFormEvento() {
+/** @param {Object|null} ev  evento a editar; null = criar */
+function htmlFormEvento(ev = null) {
   const hoje = Agenda.paraISO(new Date());
   return `
     <div class="modal-overlay" id="modal-evento" role="dialog"
       aria-modal="true" aria-labelledby="modal-evento-titulo">
       <div class="modal-caixa">
         <div class="modal-cabecalho">
-          <h2 id="modal-evento-titulo">Criar Evento</h2>
+          <h2 id="modal-evento-titulo">${ev ? 'Editar evento' : 'Criar Evento'}</h2>
           <button class="btn-icone" id="btn-fechar-modal-evento"
             type="button" aria-label="Fechar">${IC.fechar}</button>
         </div>
@@ -212,14 +219,14 @@ function htmlFormEvento() {
             <label class="campo-label" for="fev-tipo">Tipo *</label>
             <select id="fev-tipo" name="tipo" class="cifra-tom-select">
               <option value="ensaio-extra">Ensaio Extra</option>
-              <option value="evento-especial">Evento Especial</option>
+              <option value="evento-especial"${ev?.tipo === 'evento-especial' ? ' selected' : ''}>Evento Especial</option>
             </select>
           </div>
 
           <div class="campo-grupo">
             <label class="campo-label" for="fev-titulo">Título *</label>
             <input id="fev-titulo" name="titulo" class="campo-input"
-              type="text" required placeholder="Ex: Ensaio pós-culto de quarta"
+              type="text" required value="${esc(ev?.titulo ?? '')}" placeholder="Ex: Ensaio pós-culto de quarta"
               autocomplete="off" />
           </div>
 
@@ -227,19 +234,19 @@ function htmlFormEvento() {
             <div class="campo-grupo">
               <label class="campo-label" for="fev-data">Data *</label>
               <input id="fev-data" name="dataISO" class="campo-input"
-                type="date" required min="${hoje}" />
+                type="date" required min="${hoje}" value="${esc(ev?.dataISO ?? '')}" />
             </div>
             <div class="campo-grupo">
               <label class="campo-label" for="fev-hora">Hora *</label>
               <input id="fev-hora" name="horaInicio" class="campo-input"
-                type="time" required value="19:30" />
+                type="time" required value="${esc(ev?.horaInicio || '19:30')}" />
             </div>
           </div>
 
           <div class="campo-grupo">
             <label class="campo-label" for="fev-local">Local</label>
             <input id="fev-local" name="local" class="campo-input"
-              type="text" placeholder="Ex: Templo principal, Sala dos jovens…"
+              type="text" value="${esc(ev?.local ?? '')}" placeholder="Ex: Templo principal, Sala dos jovens…"
               autocomplete="off" />
           </div>
 
@@ -247,12 +254,14 @@ function htmlFormEvento() {
             <label class="campo-label" for="fev-descricao">Descrição / observações</label>
             <textarea id="fev-descricao" name="descricao"
               class="campo-input campo-textarea" rows="3"
-              placeholder="Detalhes adicionais para a equipe…"></textarea>
+              placeholder="Detalhes adicionais para a equipe…">${esc(ev?.descricao ?? '')}</textarea>
           </div>
+          ${ev ? '<p class="campo-dica">As respostas da equipe continuam. Se mudar o dia ou a hora, avise quem já respondeu.</p>' : ''}
+          <p id="fev-erro" class="campo-erro" hidden role="alert"></p>
 
           <div class="modal-rodape">
             <button type="button" class="btn-secundario" id="btn-cancelar-evento">Cancelar</button>
-            <button type="submit" class="btn-primario">Criar evento</button>
+            <button type="submit" class="btn-primario">${ev ? 'Salvar alterações' : 'Criar evento'}</button>
           </div>
         </form>
       </div>
@@ -357,6 +366,16 @@ function _vincularEventos(tela, dadosEventos) {
     _abrirModalEvento(tela);
   });
 
+  const doBotao = (btn) => DB.eventos.buscarPorId(Number(btn.dataset.eventoId));
+  tela.querySelectorAll('.btn-editar-evento').forEach(btn => btn.addEventListener('click', async () => {
+    const ev = await doBotao(btn);
+    if (ev) _abrirModalEvento(tela, ev);
+  }));
+  tela.querySelectorAll('.btn-excluir-evento').forEach(btn => btn.addEventListener('click', async () => {
+    const ev = await doBotao(btn);
+    if (ev) _abrirModalExcluir(tela, ev);
+  }));
+
   // Botões de resposta
   tela.querySelectorAll('.btn-resposta').forEach(btn => {
     btn.addEventListener('click', async () => {
@@ -405,9 +424,68 @@ function _vincularEventos(tela, dadosEventos) {
   });
 }
 
-function _abrirModalEvento(tela) {
+/** A escala que foi criada para este evento, se houver. */
+async function _escalaDe(evento) {
+  const [escalas, eventos] = await Promise.all([
+    DB.escalas.listarPorPeriodo(evento.dataISO, evento.dataISO), DB.eventos.listarFuturos(),
+  ]);
+  return Agenda.escalaDoEvento(evento, escalas, eventos);
+}
+
+/** Salva a edição; a escala criada para o evento acompanha o título, o dia e a hora. */
+async function _editarEvento(antes, dados) {
+  const escala = await _escalaDe(antes);
+  const atual  = (await DB.eventos.buscarPorId(antes.id)) ?? antes;
+  const { criadorCPF, aberto, ...mudados } = dados;
+  const r = await DB.eventos.salvarRemoto({ ...atual, ...mudados }, Auth.usuario?.path);
+  if (r.recusado || !escala) return r;
+  const e = await DB.escalas.mudar(escala.id, () => ({
+    tipo: dados.tipo, tipoCulto: dados.tipo, titulo: dados.titulo, dataISO: dados.dataISO, horaInicio: dados.horaInicio,
+  }), Auth.usuario?.path);
+  if (e.recusado) window.__7tomToast?.exibir(`O evento foi salvo, mas a escala dele não: ${e.erro}`, 'erro');
+  return r;
+}
+
+async function _abrirModalExcluir(tela, evento) {
+  const escala    = await _escalaDe(evento);
+  const respostas = await DB.respostas.buscarPorEvento(evento.id);
+  document.getElementById('modal-excluir-evento')?.remove();
+  tela.insertAdjacentHTML('beforeend', `
+    <div class="modal-overlay" id="modal-excluir-evento" role="dialog" aria-modal="true" aria-labelledby="mee-titulo">
+      <div class="modal-caixa" style="max-width:380px">
+        <div class="modal-cabecalho">
+          <h2 id="mee-titulo">Excluir evento?</h2>
+          <button class="btn-icone" data-fechar type="button" aria-label="Fechar">${IC.fechar}</button>
+        </div>
+        <p><strong>${esc(evento.titulo)}</strong>, de ${esc(Agenda.formatarDataExibicao(evento.dataISO))}, será apagado para toda a equipe${
+          respostas.length ? `, com ${respostas.length === 1 ? 'a resposta' : `as ${respostas.length} respostas`}` : ''}. Não dá para desfazer.</p>
+        ${escala ? '<p class="campo-dica">A escala criada para ele continua em Escalas. Se não precisar dela, exclua por lá.</p>' : ''}
+        <p id="mee-erro" class="campo-erro" hidden role="alert"></p>
+        <div class="modal-rodape">
+          <button type="button" class="btn-secundario" data-fechar>Cancelar</button>
+          <button type="button" class="btn-primario btn-perigo" id="btn-confirmar-excluir-evento">Excluir</button>
+        </div>
+      </div>
+    </div>`);
+  const modal = document.getElementById('modal-excluir-evento');
+  modal.addEventListener('click', ev => { if (ev.target === modal || ev.target.closest('[data-fechar]')) modal.remove(); });
+  modal.querySelector('#btn-confirmar-excluir-evento').addEventListener('click', async ev => {
+    const btn = ev.currentTarget, erro = modal.querySelector('#mee-erro');
+    btn.disabled = true; btn.textContent = 'Excluindo…';
+    const r = await DB.eventos.removerRemoto(evento.id).catch(e => {
+      console.error('[TelaEventos] Erro ao excluir:', e);
+      return { recusado: true, erro: 'Não foi possível excluir. Tente novamente.' };
+    });
+    if (r.recusado) { btn.disabled = false; btn.textContent = 'Excluir'; erro.textContent = r.erro; erro.hidden = false; return; }
+    modal.remove();
+    window.__7tomToast?.exibir(r.ok ? 'Evento excluído.' : 'Evento excluído neste aparelho. A equipe deixa de vê-lo quando a internet voltar.', r.ok ? 'sucesso' : 'aviso');
+    renderizar();
+  });
+}
+
+function _abrirModalEvento(tela, evento = null) {
   document.getElementById('modal-evento')?.remove();
-  tela.insertAdjacentHTML('beforeend', htmlFormEvento());
+  tela.insertAdjacentHTML('beforeend', htmlFormEvento(evento));
 
   const modal = document.getElementById('modal-evento');
   const form  = document.getElementById('form-evento');
@@ -438,22 +516,23 @@ function _abrirModalEvento(tela) {
     }
 
     const btn = form.querySelector('[type="submit"]');
-    if (btn) { btn.disabled = true; btn.textContent = 'Criando…'; }
+    if (btn) { btn.disabled = true; btn.textContent = evento ? 'Salvando…' : 'Criando…'; }
 
     try {
-      const r = await Agenda.criarEventoDinamico(dados, Auth.usuario?.path);
+      const r = evento ? await _editarEvento(evento, dados) : await Agenda.criarEventoDinamico(dados, Auth.usuario?.path);
       if (r.recusado) {
-        window.__7tomToast?.exibir(r.erro, 'erro');
+        const erro = form.querySelector('#fev-erro');
+        erro.textContent = r.erro; erro.hidden = false;
         if (btn) { btn.disabled = false; btn.textContent = 'Tentar novamente'; }
         return;
       }
       if (!r.ok) {
         window.__7tomToast?.exibir('Sem conexão — o evento será enviado à equipe quando a internet voltar.', 'aviso');
-      }
+      } else if (evento) window.__7tomToast?.exibir('Evento atualizado.', 'sucesso');
       fechar();
       renderizar();
     } catch (e) {
-      console.error('[TelaEventos] Erro ao criar evento:', e);
+      console.error('[TelaEventos] Erro ao salvar evento:', e);
       if (btn) { btn.disabled = false; btn.textContent = 'Tentar novamente'; }
     }
   });

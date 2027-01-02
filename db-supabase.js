@@ -245,6 +245,8 @@ async function _membroCompleto(uid) {
   return _membros.get(uid) ?? null;
 }
 
+let _semConferencia = false;
+
 const _traducoes = {
   async autenticar_usuario({ cpf_input, senha_input }) {
     const r = await _api('sessao_entrar', { cpf_input, senha_input });
@@ -295,12 +297,23 @@ const _traducoes = {
   },
 
   async salvar_escala(a) {
-    const r = await _api('api_salvar_escala', {
+    const args = {
       token_input: _token, escala_id_input: a.escala_id_input ?? null,
       tipo_culto_input: a.tipo_culto_input ?? null, data_iso_input: a.data_iso_input,
       titulo_input: a.titulo_input ?? '', hora_inicio_input: a.hora_inicio_input ?? '',
       musica_ids_input: a.musica_ids_input ?? [], observacoes_input: a.observacoes_input ?? '',
-    });
+    };
+    // Com a versão que este aparelho conhece, o banco só grava se ninguém mexeu depois.
+    if (args.escala_id_input != null && a.versao_input && !_semConferencia) {
+      const c = await _api('api_salvar_escala_conferindo', { ...args, versao_input: a.versao_input });
+      if (c.error?.code === 'PGRST202') _semConferencia = true;   // banco ainda sem a função: salva do jeito antigo
+      else {
+        if (c.error) return c;
+        _invalidarLeitura();
+        return _ok({ ..._linhaEscala(c.data.escala), mudou: !!c.data.mudou });
+      }
+    }
+    const r = await _api('api_salvar_escala', args);
     if (r.error) return r;
     _invalidarLeitura();
     return _ok(_linhaEscala(r.data));
@@ -330,13 +343,18 @@ const _traducoes = {
 
   async salvar_evento(a) {
     const r = await _api('api_salvar_evento', {
-      token_input: _token, evento_id_input: null, tipo_input: a.tipo_input, titulo_input: a.titulo_input,
+      token_input: _token, evento_id_input: a.evento_id_input ?? null, tipo_input: a.tipo_input, titulo_input: a.titulo_input,
       data_iso_input: a.data_iso_input, hora_inicio_input: a.hora_inicio_input ?? '',
       local_input: a.local_input ?? '', descricao_input: a.descricao_input ?? '',
     });
     if (r.error) return r;
     _invalidarLeitura();
     return _ok(_linhaEvento(r.data));
+  },
+  async deletar_evento({ evento_id_input }) {
+    const r = await _api('api_excluir_evento', { token_input: _token, evento_id_input });
+    if (!r.error) _invalidarLeitura();
+    return r;
   },
   async encerrar_evento({ evento_id_input }) {
     const r = await _api('api_definir_inscricoes', { token_input: _token, evento_id_input, aberto_input: false });

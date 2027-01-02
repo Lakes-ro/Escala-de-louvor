@@ -475,6 +475,17 @@ async function listarEventosDinamicos() {
 ═══════════════════════════════════════════════════════════════════ */
 
 /**
+ * A escala criada para um evento: mesmo tipo, dia e título. Se uma das duas
+ * foi renomeada, vale quando só existe uma de cada naquele dia.
+ */
+function escalaDoEvento(evento, escalas, eventos) {
+  const mesmas = (l) => l.filter(x => (x.tipoCulto ?? x.tipo) === evento.tipo && x.dataISO === evento.dataISO);
+  const doDia = mesmas(escalas);
+  return doDia.find(e => e.titulo === evento.titulo)
+    ?? (doDia.length === 1 && mesmas(eventos).length === 1 ? doDia[0] : null);
+}
+
+/**
  * Retorna a agenda completa (fixa enriquecida + eventos dinâmicos)
  * para um intervalo de datas.
  *
@@ -514,9 +525,9 @@ async function agendaCompleta(dataInicio, dataFim) {
   const avulsas = (await DB.escalas.listarPorPeriodo(dataInicio, dataFim).catch(() => []))
     .filter(e => !naLista.has(e.id));
   dinamicos = dinamicos.map(item => {
-    const i = avulsas.findIndex(e => e.tipoCulto === item.tipoCulto && e.dataISO === item.dataISO && e.titulo === item.titulo);
-    if (i < 0) return item;
-    const [e] = avulsas.splice(i, 1);
+    const e = escalaDoEvento(item, avulsas, dinamicos);
+    if (!e) return item;
+    avulsas.splice(avulsas.indexOf(e), 1);
     return { ...item, hora: e.horaInicio || item.hora, escalaId: e.id, musicaIds: e.musicaIds ?? [] };
   });
   const extras = avulsas.map(e => ({
@@ -656,6 +667,7 @@ export const Agenda = {
 
   // Agenda completa
   agendaCompleta,
+  escalaDoEvento,
 
   // Alertas
   verificarRepeticoes,
