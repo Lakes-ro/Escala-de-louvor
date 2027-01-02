@@ -653,6 +653,16 @@ a {
    fill="none" — sem uma regra explícita de `stroke`, o desenho fica
    sem cor nenhuma (nem preenchimento, nem contorno) e por isso era
    invisível, mesmo estando corretamente no DOM e clicável. */
+/* Espaço para a senha não passar por baixo do olhinho. */
+.campo-input.campo-senha {
+  padding-right: 52px;
+}
+
+/* O Edge tem um olhinho próprio: sem isto apareceriam dois. */
+.campo-senha::-ms-reveal {
+  display: none;
+}
+
 .btn-olho {
   position: absolute;
   right: 4px;

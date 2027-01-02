@@ -14,6 +14,7 @@ import { TelaDashboard } from './tela-dashboard.js';
 import { Agenda }        from './agenda.js';
 import { Aparelho, ehCampoDeTexto } from './aparelho.js';
 import { redeOk, tentarRedeDeNovo } from './db-supabase.js';
+import { OlhoSenha }     from './olho-senha.js';
 import { EM_DEMO, CPF_GENERICO_DEMO, entrarNaDemo } from './demo-modo.js';
 
 const CONFIG = Object.freeze({
@@ -282,16 +283,6 @@ const ModuloAcesso = (() => {
 
     document.getElementById('btn-demo')?.addEventListener('click', () => {
       if (!entrarNaDemo()) ModuloToast.exibir('Este navegador não permite abrir a demonstração (armazenamento bloqueado).', 'erro');
-    });
-
-    // Olhinho — login
-    const btnOlho  = document.getElementById('btn-olho-senha');
-    const inputPwd = document.getElementById('input-senha');
-    btnOlho?.addEventListener('click', () => {
-      const visivel = inputPwd.type === 'text';
-      inputPwd.type = visivel ? 'password' : 'text';
-      btnOlho.classList.toggle('ativo', !visivel);
-      btnOlho.setAttribute('aria-label', visivel ? 'Mostrar senha' : 'Ocultar senha');
     });
   }
 
@@ -750,6 +741,7 @@ async function inicializar() {
   ModuloTema.init();
   ModuloToast.init();
   Aparelho.init();
+  OlhoSenha.init();
 
   ModuloAbertura.init();
   let usuarioLogado = Auth.init();
