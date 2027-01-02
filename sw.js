@@ -5,7 +5,7 @@
    ■ VERSÃO & NOMES DE CACHE
    Incrementar VERSAO_CACHE invalida e reconstrói todos os caches.
 ═══════════════════════════════════════════════════════════════════ */
-const VERSAO_CACHE = 'v39';
+const VERSAO_CACHE = 'v42';
 const CACHE_SHELL    = `7tom-shell-${VERSAO_CACHE}`;
 const CACHE_ASSETS   = `7tom-assets-${VERSAO_CACHE}`;
 /* Partituras em PDF: sem versão no nome, para uma atualização do app não apagar
@@ -44,6 +44,7 @@ const SHELL_OBRIGATORIO = [
   './igreja.js',
   './cidades.js',
   './links-musica.js',
+  './funcoes.js',
   './aparelho.js',
   './tela-dashboard.js',
   './tela-escalas.js',

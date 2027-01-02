@@ -15,6 +15,7 @@ import { DB }     from './db.js';
 import { Router } from './router.js';
 import { Agenda } from './agenda.js';
 import { esc }    from './seguranca.js';
+import { VOZES, ehVoz } from './funcoes.js';
 import { criarPlanilha } from './planilha.js';
 
 const ID_TELA = 'tela-geral';
@@ -24,7 +25,7 @@ const MINUTOS_DE_CULTO = 120;   // dois compromissos que começam com menos que 
 
 /** O mínimo para um culto: [rótulo, instrumentos que atendem]. */
 const FORMACAO = [
-  ['Voz',      ['Vocal']],
+  ['Voz',      ['Vocal', ...VOZES]],
   ['Harmonia', ['Violão', 'Guitarra', 'Teclado', 'Piano']],
   ['Baixo',    ['Baixo', 'Contrabaixo']],
   ['Ritmo',    ['Bateria', 'Percussão', 'Cajon', 'Pandeiro']],
@@ -219,7 +220,7 @@ function _html(d) {
 function _abasDaPlanilha(d) {
   const musica  = new Map(d.musicas.map(m => [m.id, m]));
   const culto   = (e) => (e.titulo || Agenda.rotuloCulto(e.tipoCulto)).split(' · ')[0];
-  const nomes   = (e, vocal) => e.equipe.filter(a => (a.instrumento === 'Vocal') === vocal)
+  const nomes   = (e, vocal) => e.equipe.filter(a => ehVoz(a.instrumento) === vocal)
     .map(a => (vocal ? a.pessoa?.nome ?? '' : `${a.instrumento || 'A definir'}: ${a.pessoa?.nome ?? ''}`)).join('\n');
   const repertorio = (e) => (e.musicaIds ?? []).map(id => musica.get(id)).filter(Boolean)
     .map((m, i) => { const tom = e.tons?.[m.id] || m.tom; return `${i + 1}. ${m.titulo}${tom ? ` (${tom})` : ''}`; }).join('\n');

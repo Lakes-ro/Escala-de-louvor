@@ -125,15 +125,15 @@ const naCifra  = async () => {
 /** Cada passo diz em que visão e tela acontece e o que destacar. */
 const PASSOS = [
   { perfil: 'lider', rota: 'equipe', alvo: '#btn-novo-membro', titulo: 'Cadastro e papéis',
-    texto: 'O líder cadastra cada pessoa com CPF, papel e instrumentos. Ela recebe uma senha provisória e cria a própria no primeiro acesso.' },
+    texto: 'O líder cadastra cada pessoa com CPF, papel e o que toca ou canta. Ela recebe uma senha provisória e cria a própria no primeiro acesso.' },
   { perfil: 'lider', rota: 'escalas', alvo: '#tela-escalas .escala-lista-item', titulo: 'Agenda pronta',
     texto: 'Os cultos e o ensaio da semana já aparecem sozinhos, conforme os dias e horários da igreja. Falta só criar a escala de cada um.' },
   { perfil: 'lider', rota: 'escala', params: naEscala, alvo: '[aria-labelledby="titulo-musicas"]', titulo: 'Músicas e tom',
     texto: 'Na escala, o líder escolhe as músicas, a ordem e o tom daquele culto. O tom vale só para essa escala.' },
   { perfil: 'lider', rota: 'escala', params: naEscala, alvo: '[aria-labelledby="titulo-equipe"]', titulo: 'Quem toca o quê',
-    texto: 'Em "Alocar", cada pessoa entra com seu instrumento. Quem marcou que não pode naquela data aparece com aviso, no fim da lista.' },
-  { perfil: 'musico', rota: 'dashboard', alvo: '[aria-labelledby="titulo-minhas"]', titulo: 'O músico abre o app',
-    texto: 'A primeira coisa que ele vê é quando toca, em que instrumento e quais músicas. O ensaio de sexta entra sozinho para quem está no sábado.' },
+    texto: 'Em "Alocar", cada pessoa entra com seu instrumento ou sua voz. Quem marcou que não pode naquela data aparece com aviso, no fim da lista.' },
+  { perfil: 'musico', rota: 'dashboard', alvo: '[aria-labelledby="titulo-minhas"]', titulo: 'Quem toca ou canta abre o app',
+    texto: 'A primeira coisa que a pessoa vê é quando participa, com que instrumento ou voz e quais músicas. O ensaio de sexta entra sozinho para quem está no sábado.' },
   { perfil: 'musico', rota: 'cifra', params: naCifra, alvo: '#tela-cifra .cifra-controles', titulo: 'Cifra e partitura',
     texto: 'A cifra já abre no tom da escala. Dá para mudar o tom, aumentar a letra, ver só a letra, abrir a partitura em PDF e ir para o Cifra Club ou o Letras.' },
   { perfil: 'musico', rota: 'eventos', alvo: '.evento-respostas-btns', titulo: 'Confirmação de presença',
@@ -161,8 +161,8 @@ const CHECKLIST = {
     ['tour', 'Fiz o tour inteiro uma vez'], ['tela', 'Testei o aparelho na TV ou no projetor'], ['bateria', 'Aparelho carregado e notificações silenciadas'],
   ],
   'Durante a reunião': [
-    ['visoes', 'Mostrei as três visões: líder geral, líder de banda e músico'], ['cifra', 'Abri a cifra no tom da escala'],
-    ['resposta', 'Respondi a um convite como músico e mostrei no líder geral'], ['conflito', 'Mostrei os conflitos e quem pode cobrir'],
+    ['visoes', 'Mostrei as três visões: líder geral, líder de banda e instrumentista e vocal'], ['cifra', 'Abri a cifra no tom da escala'],
+    ['resposta', 'Respondi a um convite como instrumentista e vocal e mostrei no líder geral'], ['conflito', 'Mostrei os conflitos e quem pode cobrir'],
     ['congresso', 'Mostrei o congresso'], ['planilha', 'Baixei a planilha'], ['opiniao', 'Perguntei o que falta para a realidade dele'],
   ],
 };

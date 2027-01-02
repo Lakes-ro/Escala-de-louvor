@@ -26,6 +26,7 @@ import { Auth }   from './auth.js';
 import { Router } from './router.js';
 import { htmlNavEquipe, vincularNavEquipe } from './tela-acessos.js';
 import { DB } from './db.js';
+import { NOME_MUSICO, nomeMusico } from './funcoes.js';
 
 const ID_TELA = 'tela-chamados';
 
@@ -38,7 +39,7 @@ const CATEGORIAS = Object.freeze({
 });
 
 const PAPEL = Object.freeze({
-  root: 'Administrador', diretor: 'Diretor de Louvor', associado: 'Associado', lider_banda: 'Líder de banda', musico: 'Músico', convidado: 'Convidado',
+  root: 'Administrador', diretor: 'Diretor de Louvor', associado: 'Associado', lider_banda: 'Líder de banda', musico: NOME_MUSICO, convidado: 'Convidado',
 });
 
 const STATUS = Object.freeze({
@@ -312,10 +313,10 @@ function htmlFicha(c) {
   const n = (v, um, varios) => `${v} ${v === 1 ? um : varios}`;
   const linhas = [
     ['Nome', esc(f.nome)],
-    ['Papel', papel(f.papel) + (f.outroPapel ? ` (também tem conta de ${papel(f.outroPapel)})` : '') + (f.ativo ? '' : ' · conta desativada')],
+    ['Papel', (f.papel === 'musico' ? nomeMusico(f.instrumentos) : papel(f.papel)) + (f.outroPapel ? ` (também tem conta de ${papel(f.outroPapel)})` : '') + (f.ativo ? '' : ' · conta desativada')],
     ['Igreja', esc(formatarPath(f.igreja))],
     ['CPF', esc(f.cpfMascarado)],
-    ['Toca', f.instrumentos.length ? esc(f.instrumentos.join(', ')) : 'Nenhum instrumento no cadastro'],
+    ['Toca ou canta', f.instrumentos.length ? esc(f.instrumentos.join(', ')) : 'Nada informado no cadastro'],
     g && ['Gerencia', `${n(g.equipe.length, 'pessoa', 'pessoas')}, ${n(g.escalas, 'escala futura', 'escalas futuras')} e ${n(g.eventos, 'evento futuro', 'eventos futuros')}`],
     g?.equipe.length && ['Equipe', `<details><summary>Ver ${n(g.equipe.length, 'nome', 'nomes')}</summary>${g.equipe.map(p => `${esc(p.nome)} (${papel(p.papel)})`).join('<br>')}</details>`],
     ['Última entrada', f.ultimoAcesso ? quando(f.ultimoAcesso) : 'nunca'],

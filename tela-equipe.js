@@ -43,6 +43,7 @@ import { htmlNavEquipe, vincularNavEquipe } from './tela-acessos.js';
 import { esc } from './seguranca.js';
 import { redefinirSenhaMembro, redeOk } from './db-supabase.js';
 import { nomeIgreja, htmlCampoIgreja, vincularCampoIgreja } from './igreja.js';
+import { OPCOES_MUSICO, opcaoDoMusico, nomeMusico, htmlCamposFuncoes, filtrarFuncoesPeloPapel, conferirFuncoes, lerFuncoes } from './funcoes.js';
 
 const ID_TELA = 'tela-equipe';
 
@@ -59,7 +60,7 @@ const IC = Object.freeze({
 });
 
 const PAPEIS = Object.freeze([
-  { valor: 'musico',    label: 'Músico' },
+  ...OPCOES_MUSICO,   // três nomes na tela, um papel só no banco ('musico')
   { valor: 'lider_banda', label: 'Líder de banda' },
   { valor: 'associado', label: 'Associado' },
   { valor: 'diretor',   label: 'Diretor' },
@@ -73,12 +74,6 @@ const COR_PAPEL = Object.freeze({
   musico:    'badge-culto',
   convidado: '',
 });
-
-const INSTRUMENTOS = [
-  'Vocal','Violão','Guitarra','Baixo','Teclado','Piano',
-  'Bateria','Percussão','Violino','Violoncelo','Flauta',
-  'Trompete','Saxofone','Contrabaixo','Cajon','Pandeiro',
-];
 
 const _estado = { membros: [], filtrados: [], termoBusca: '' };
 
@@ -145,7 +140,7 @@ function iniciais(nome = '') {
 function htmlCardMembro(m) {
   const instrs = (m.instrumentos ?? []).join(', ') || '—';
   const cls    = COR_PAPEL[m.papel] ?? '';
-  const label  = m.papel === 'root' ? 'Administrador' : (PAPEIS.find(p => p.valor === m.papel)?.label ?? m.papel);
+  const label  = m.papel === 'root' ? 'Administrador' : m.papel === 'musico' ? nomeMusico(m.instrumentos) : (PAPEIS.find(p => p.valor === m.papel)?.label ?? m.papel);
   const ehRootLogado = _ehRootLogado();
   const ehEuMesmo = Auth.usuario?.cpf === m.cpf;
   const podeGerenciar = _podeGerenciarMembro(m);
@@ -210,16 +205,16 @@ function htmlFormMembro(membro = null) {
   const cpfFormatado = !v.cpf ? ''
     : /^\d{11}$/.test(v.cpf) ? v.cpf.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4')
     : (v.cpfMascarado || '***.***.***-**');
-  const instrCheck = i => (v.instrumentos ?? []).includes(i) ? 'checked' : '';
   const ehEuMesmo = edit && Auth.usuario?.cpf === v.cpf;
   // Cascata: root escolhe qualquer papel; líderes só Músico/Convidado.
   // Ninguém muda o próprio papel (o banco também recusa).
   const papeisPermitidos = ehEuMesmo
     ? PAPEIS.filter(p => p.valor === v.papel).concat(
         PAPEIS.some(p => p.valor === v.papel) ? [] : [{ valor: v.papel, label: 'Administrador' }])
-    : ehRootLogado ? PAPEIS : PAPEIS.filter(p => PAPEIS_BASE.has(p.valor));
+    : ehRootLogado ? PAPEIS : PAPEIS.filter(p => PAPEIS_BASE.has(p.valor.split(':')[0]));
+  const papelAtual = (v.papel ?? 'musico') === 'musico' ? opcaoDoMusico(v.instrumentos).valor : v.papel;
   const opcoesPapel = papeisPermitidos.map(p =>
-    `<option value="${p.valor}"${p.valor === (v.papel ?? 'musico') ? ' selected' : ''}>${p.label}</option>`
+    `<option value="${p.valor}"${p.valor === papelAtual ? ' selected' : ''}>${p.label}</option>`
   ).join('');
 
   return `
@@ -235,7 +230,7 @@ function htmlFormMembro(membro = null) {
           <div class="campo-grupo">
             <label class="campo-label" for="fm-nome">Nome completo *</label>
             <input id="fm-nome" name="nome" class="campo-input" type="text"
-              required value="${esc(v.nome ?? '')}" placeholder="Nome do músico"
+              required value="${esc(v.nome ?? '')}" placeholder="Nome da pessoa"
               autocomplete="name" />
           </div>
           <div class="campo-grupo">
@@ -247,7 +242,7 @@ function htmlFormMembro(membro = null) {
               ${edit ? 'readonly aria-describedby="cpf-readonly-aviso"' : ''}
               autocomplete="off" />
             ${edit ? `<span id="cpf-readonly-aviso" class="campo-dica">O CPF não pode ser alterado.</span>`
-              : ehRootLogado ? `<span class="campo-dica">Um CPF pode ter até duas contas com papéis diferentes (ex.: a sua de administrador e outra de músico). No login, a senha decide qual conta abre.</span>` : ''}
+              : ehRootLogado ? `<span class="campo-dica">Um CPF pode ter até duas contas com papéis diferentes (ex.: a sua de administrador e outra de instrumentista e vocal). No login, a senha decide qual conta abre.</span>` : ''}
             <span class="campo-erro" id="fm-cpf-erro" hidden></span>
           </div>
           <div class="campo-grupo">
@@ -256,21 +251,12 @@ function htmlFormMembro(membro = null) {
               ${opcoesPapel}
             </select>
             <span class="campo-dica">${ehRootLogado
-              ? 'Diretor e Associado são líderes: têm os mesmos privilégios e cadastram os Músicos e Convidados da igreja deles.'
-              : 'Você cadastra Músicos e Convidados. Para novos líderes, abra um chamado na aba Suporte.'}</span>
+              ? 'Diretor e Associado são líderes: têm os mesmos privilégios e cadastram os instrumentistas, vocais e convidados da igreja deles.'
+              : 'Você cadastra instrumentistas, vocais e convidados. Para novos líderes, abra um chamado na aba Suporte.'}</span>
           </div>
           ${ehRootLogado ? htmlCampoIgreja(v.path) : ''}
-          <div class="campo-grupo">
-            <span class="campo-label">Instrumentos</span>
-            <div class="checkbox-grupo" role="group" aria-label="Instrumentos do membro">
-              ${INSTRUMENTOS.map(i => `
-                <label class="checkbox-label">
-                  <input type="checkbox" name="instrumento" value="${i}" ${instrCheck(i)} />
-                  ${i}
-                </label>
-              `).join('')}
-            </div>
-          </div>
+          ${htmlCamposFuncoes(v.instrumentos)}
+          <p class="campo-dica campo-aviso-indisponivel" id="fm-funcoes-aviso" role="status" hidden></p>
           ${edit ? `
             <div class="campo-grupo">
               <label class="checkbox-label campo-label-toggle">
@@ -631,6 +617,8 @@ function _abrirModal(tela, membro) {
   document.getElementById('btn-cancelar-membro')?.addEventListener('click', fechar);
   modal.addEventListener('click', ev => { if (ev.target === modal) fechar(); });
 
+  filtrarFuncoesPeloPapel(form, form.querySelector('#fm-papel'), form.querySelector('#fm-funcoes-aviso'));
+
   const campoIgreja = _ehRootLogado() ? vincularCampoIgreja(form, _igrejasConhecidas()) : null;
 
   // Máscara CPF
@@ -654,7 +642,8 @@ function _abrirModal(tela, membro) {
     const fd   = new FormData(form);
     const cpf  = (fd.get('cpf') ?? '').replace(/\D/g, '');
     const nome = (fd.get('nome') ?? '').trim();
-    const papel = fd.get('papel') ?? 'musico';
+    const opcaoPapel = fd.get('papel') ?? 'musico';
+    const papel = opcaoPapel.split(':')[0];
 
     if (!nome) { form.querySelector('#fm-nome')?.focus(); return; }
     if (!membro && cpf.length !== 11) {
@@ -670,8 +659,13 @@ function _abrirModal(tela, membro) {
       return;
     }
 
-    const instrumentos = [...form.querySelectorAll('[name="instrumento"]:checked')]
-      .map(cb => cb.value);
+    const instrumentos = lerFuncoes(form, membro?.instrumentos);
+    const erroFuncoes = conferirFuncoes(opcaoPapel, instrumentos);
+    if (erroFuncoes) {
+      if (erroEl) { erroEl.textContent = erroFuncoes; erroEl.hidden = false; }
+      form.querySelector('[data-funcoes]:not([hidden]) input')?.focus();
+      return;
+    }
 
     const btnSalvar = document.getElementById('btn-salvar-membro');
 
@@ -690,7 +684,7 @@ function _abrirModal(tela, membro) {
 
         if (btnSalvar) { btnSalvar.disabled = true; btnSalvar.textContent = 'Criando…'; }
 
-        const resultado = await Auth.criarUsuario(cpf, nome, papel, senhaConfirmacao, senhaInicial, pathOverride);
+        const resultado = await Auth.criarUsuario(cpf, nome, papel, senhaConfirmacao, senhaInicial, pathOverride, instrumentos);
 
         if (!resultado.ok) {
           if (erroEl) { erroEl.textContent = resultado.erro; erroEl.hidden = false; }

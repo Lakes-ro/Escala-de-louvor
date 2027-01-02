@@ -522,6 +522,8 @@ a {
   gap: var(--esp-2);
 }
 
+.campo-grupo[hidden] { display: none; }
+
 .campo-label {
   font-size: var(--texto-sm);
   font-weight: 600;

@@ -224,7 +224,7 @@ const FUNCOES = {
   api_criar_membro(a) {
     const u = sessao(a.token_input); exigeGestor(u);
     if (!texto(a.nome_input, 120)) falhar('Nome obrigatório.');
-    if (!PAPEIS_BASE.includes(a.papel_input)) falhar('Só o administrador cadastra líderes (Diretor ou Associado). Você pode cadastrar Líderes de banda, Músicos e Convidados.');
+    if (!PAPEIS_BASE.includes(a.papel_input)) falhar('Só o administrador cadastra líderes (Diretor ou Associado). Você pode cadastrar líderes de banda, instrumentistas, vocais e convidados.');
     if (base().usuarios.some(m => m.cpf === a.cpf_input)) falhar('Já existe um membro com esse CPF.');
     const m = {
       uid: `demo-novo-${novoId()}`, cpf: a.cpf_input, nome: texto(a.nome_input, 120), papel: a.papel_input, instrumentos: a.instrumentos_input ?? [],

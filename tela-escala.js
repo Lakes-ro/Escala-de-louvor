@@ -24,6 +24,7 @@ import { Cifras } from './cifras.js';
 import { htmlFolhaEscala } from './impressao-escala.js';
 import { EH_IOS } from './aparelho.js';
 import { oQueFaco, htmlLinksMusica, htmlDicaLinks } from './links-musica.js';
+import { htmlOpcoesFuncoes } from './funcoes.js';
 
 const ID_TELA = 'tela-escala';
 
@@ -51,12 +52,6 @@ const LABEL_TIPO = Object.freeze({
   'ensaio-extra':   'Ensaio Extra',
   'evento-especial':'Evento Especial',
 });
-
-const INSTRUMENTOS = [
-  'Vocal', 'Violão', 'Guitarra', 'Baixo', 'Teclado', 'Piano',
-  'Bateria', 'Percussão', 'Violino', 'Violoncelo', 'Flauta',
-  'Trompete', 'Saxofone', 'Contrabaixo', 'Cajon', 'Pandeiro',
-];
 
 function garantirTelaNoDom() {
   if (document.getElementById(ID_TELA)) return;
@@ -658,10 +653,7 @@ function htmlModalAlocarPasso1(usuarios) {
 }
 
 function htmlModalAlocarPasso2(usuario) {
-  const primeiroInstrumento = usuario.instrumentos?.[0] ?? '';
-  const opcoes = INSTRUMENTOS.map(i =>
-    `<option value="${i}"${i === primeiroInstrumento ? ' selected' : ''}>${i}</option>`
-  ).join('');
+  const opcoes = htmlOpcoesFuncoes(usuario.instrumentos);
 
   return `
     <div class="modal-cabecalho">
@@ -676,7 +668,7 @@ function htmlModalAlocarPasso2(usuario) {
           Combine com a pessoa antes de escalar.
         </p>` : ''}
       <div class="campo-grupo">
-        <label class="campo-label" for="fa-instrumento">Instrumento / função</label>
+        <label class="campo-label" for="fa-instrumento">Instrumento ou voz</label>
         <select id="fa-instrumento" name="instrumento" class="cifra-tom-select">
           <option value="">— Selecionar —</option>
           ${opcoes}

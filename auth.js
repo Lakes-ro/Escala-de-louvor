@@ -376,9 +376,10 @@ async function definirStatusMembro(cpfAlvo, ativo, senhaAdminConfirmacao) {
  * @param {string} senhaAdminConfirmacao — a própria senha de quem convida
  * @param {string} [senhaInicial]        — opcional; padrão do banco ('123456') se vazio
  * @param {string} [pathOverride]        — só respeitado se quem convida for root
+ * @param {string[]} [instrumentos]      — o que a pessoa toca ou canta
  * @returns {Promise<{ok: boolean, erro?: string}>}
  */
-async function criarUsuario(cpfNovo, nomeNovo, papelNovo, senhaAdminConfirmacao, senhaInicial, pathOverride) {
+async function criarUsuario(cpfNovo, nomeNovo, papelNovo, senhaAdminConfirmacao, senhaInicial, pathOverride, instrumentos = []) {
   if (!_sessaoAtual?.cpf) return { ok: false, erro: 'Sessão inválida. Faça login novamente.' };
   if (!senhaAdminConfirmacao?.trim()) {
     return { ok: false, erro: 'Confirme sua senha para convidar um novo membro.' };
@@ -396,6 +397,7 @@ async function criarUsuario(cpfNovo, nomeNovo, papelNovo, senhaAdminConfirmacao,
       papel_novo_input:    papelNovo || 'musico',
       senha_inicial_input: senhaInicial?.trim() || null,
       path_override_input: pathOverride?.trim() || null,
+      instrumentos_input:  instrumentos,
     }));
   } catch (e) {
     console.error('[Auth] Falha de rede ao criar usuário:', e);

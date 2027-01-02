@@ -358,7 +358,7 @@ const _traducoes = {
   async criar_usuario(a) {
     const r = await _api('api_criar_membro', {
       token_input: _token, senha_confirmacao_input: a.senha_admin_input, cpf_input: a.cpf_novo_input,
-      nome_input: a.nome_novo_input, papel_input: a.papel_novo_input || 'musico', instrumentos_input: [],
+      nome_input: a.nome_novo_input, papel_input: a.papel_novo_input || 'musico', instrumentos_input: a.instrumentos_input ?? [],
       senha_inicial_input: a.senha_inicial_input ?? null, path_input: a.path_override_input ?? null,
     });
     return _resultadoGestao(r, d => ({ senha_temporaria: d.senhaTemporaria, uid: d.membro?.uid }));
