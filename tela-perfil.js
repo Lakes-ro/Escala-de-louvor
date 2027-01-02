@@ -21,6 +21,7 @@ import { DB }       from './db.js';
 import { Agenda }   from './agenda.js';
 import { esc } from './seguranca.js';
 import { abrirCopiaSeguranca } from './copia-seguranca.js';
+import { NOME_MUSICO, htmlCamposFuncoes, lerFuncoes } from './funcoes.js';
 
 const ID_TELA = 'tela-perfil';
 
@@ -44,16 +45,10 @@ const NOME_PAPEL = Object.freeze({
   diretor:   'Diretor de Louvor',
   associado: 'Associado',
   lider_banda: 'Líder de banda',
-  musico:    'Músico',
+  musico:    NOME_MUSICO,
   convidado: 'Convidado',
   root:      'Administrador',
 });
-
-const INSTRUMENTOS_LISTA = [
-  'Vocal', 'Violão', 'Guitarra', 'Baixo', 'Teclado', 'Piano',
-  'Bateria', 'Percussão', 'Violino', 'Violoncelo', 'Flauta',
-  'Trompete', 'Saxofone', 'Contrabaixo', 'Cajon', 'Pandeiro',
-];
 
 /* ═══════════════════════════════════════════════════════════════════
    ■ INJEÇÃO NO DOM
@@ -107,7 +102,7 @@ function htmlCabecalhoPerfil(usuario) {
     ${ehRoot ? '' : `
     <div class="perfil-card">
       <div class="perfil-card-linha">
-        <span class="perfil-card-rotulo">Instrumentos</span>
+        <span class="perfil-card-rotulo">Toca ou canta</span>
         <span class="perfil-card-valor">${instrs}</span>
       </div>
       <div class="perfil-card-linha">
@@ -126,7 +121,7 @@ function htmlAcoesRapidas(ehRoot) {
         <span class="perfil-acao-icone">${IC.editar}</span>
         <span class="perfil-acao-texto">
           <strong>Editar perfil</strong>
-          <span>${ehRoot ? 'Alterar nome' : 'Alterar nome e instrumentos'}</span>
+          <span>${ehRoot ? 'Alterar nome' : 'Alterar nome, instrumentos e vozes'}</span>
         </span>
         ${IC.seta}
       </button>
@@ -290,9 +285,6 @@ function _vincularIndisponibilidade(tela, cpf) {
 }
 
 function htmlFormEdicao(usuario) {
-  const instrCheck = i =>
-    (usuario.instrumentos ?? []).includes(i) ? 'checked' : '';
-
   return `
     <div class="modal-overlay" id="modal-editar-perfil" role="dialog"
       aria-modal="true" aria-labelledby="modal-editar-titulo">
@@ -312,18 +304,7 @@ function htmlFormEdicao(usuario) {
           </div>
 
           ${usuario.funcao_id === 'root' ? '' : `
-          <div class="campo-grupo">
-            <span class="campo-label">Instrumentos</span>
-            <div class="checkbox-grupo" role="group" aria-label="Meus instrumentos">
-              ${INSTRUMENTOS_LISTA.map(i => `
-                <label class="checkbox-label">
-                  <input type="checkbox" name="instrumento"
-                    value="${i}" ${instrCheck(i)} />
-                  ${i}
-                </label>
-              `).join('')}
-            </div>
-          </div>`}
+          ${htmlCamposFuncoes(usuario.instrumentos)}`}
 
           <div class="modal-rodape">
             <button type="button" class="btn-secundario"
@@ -540,7 +521,7 @@ function _abrirModalEdicao(tela, usuario) {
     if (!nome) { form.querySelector('#fp-nome')?.focus(); return; }
 
     const instrumentos = usuario.funcao_id === 'root' ? (usuario.instrumentos ?? [])
-      : [...form.querySelectorAll('[name="instrumento"]:checked')].map(cb => cb.value);
+      : lerFuncoes(form, usuario.instrumentos);
 
     const btn = document.getElementById('btn-salvar-perfil');
     if (btn) { btn.disabled = true; btn.textContent = 'Salvando…'; }
