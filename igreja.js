@@ -17,6 +17,7 @@
 
 import { ESTADOS, CIDADES } from './cidades.js';
 import { esc } from './seguranca.js';
+import { chaveLocal } from './demo-modo.js';
 
 const UF_INICIAL = 'RJ';
 const NOVA = '__nova__';
@@ -24,10 +25,15 @@ const RE_PADRAO = /^brasil\.([a-z]{2})\.([a-z0-9]+(?:_[a-z0-9]+)*)__([a-z0-9]+(?
 const MENORES = new Set(['a', 'da', 'das', 'de', 'do', 'dos', 'e', 'em', 'na', 'no']);
 
 /** "Parque Aeroporto" → "parque_aeroporto" */
-const chave = (s) => String(s ?? '').toLowerCase()
+export const chave = (s) => String(s ?? '').toLowerCase()
   .normalize('NFD').replace(/\p{Mn}/gu, '')
   .replace(/['’`]/g, '')
   .replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+
+/* Palavras acentuadas dos nomes das igrejas da região que não aparecem em nome de cidade. */
+const PALAVRAS = ('âncora água balneário basílio boaçu califórnia canaã carioca colubandê cônego custodópolis fé farol florestinha grussaí '
+  + 'imbé inoã itaipuaçu jaconé japuíba mariléia metrópole mutuá nancilândia óleo osório peró piracema preventório sambaetiba '
+  + 'tribobó ururaí várzea açu andréia angélica bárbara búzios jóquei').split(' ');
 
 /* O banco guarda sem acento. Os acentos voltam pelas palavras que as
    cidades do Brasil sempre escrevem acentuadas (São, José, Conceição…). */
@@ -43,7 +49,7 @@ function acentos() {
       vistos.get(k).add(p);
     }
   }
-  _acentos = new Map([['ancora', 'âncora']]);
+  _acentos = new Map(PALAVRAS.map(p => [chave(p), p]));
   for (const [k, formas] of vistos) {
     const [forma] = formas;
     if (formas.size === 1 && forma !== k) _acentos.set(k, forma);
@@ -63,10 +69,30 @@ function titulo(segmento) {
 const nomeCidade = (uf, k) =>
   (CIDADES[uf.toUpperCase()] ?? []).find(c => chave(c) === k) ?? titulo(k);
 
+/* Quem cuida da lista (tela-igrejas.js) tem nela o nome como foi escrito, com os acentos. */
+const CHAVE_NOMES = chaveLocal('7tom:nomes-igrejas');
+let _nomes = null;
+function nomesGuardados() {
+  try { _nomes ??= JSON.parse(localStorage.getItem(CHAVE_NOMES) || '{}'); } catch { _nomes = {}; }
+  return _nomes;
+}
+/** @param {Array<{ path: string, nome: string }>} lista */
+export function guardarNomes(lista) {
+  _nomes = Object.fromEntries(lista.map(i => [i.path, i.nome]));
+  try { localStorage.setItem(CHAVE_NOMES, JSON.stringify(_nomes)); } catch { /* fica só na memória */ }
+}
+/** Endereços de toda a lista, se este aparelho já a recebeu. */
+export const igrejasDaLista = () => Object.keys(nomesGuardados());
+
+/** 'brasil.rj.macae' → { path, nome: 'Macaé' }, em ordem alfabética. */
+export const cidadesDe = (paths) => paths
+  .map(path => { const [, uf, k] = path.split('.'); return { path, nome: nomeCidade(uf, k) }; })
+  .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+
 /** Separa um local no padrão, ou null se ele for antigo/fora do padrão. */
 export function lerIgreja(path) {
   const m = RE_PADRAO.exec(path ?? '');
-  return m && { uf: m[1].toUpperCase(), cidade: nomeCidade(m[1], m[2]), igreja: titulo(m[3]), chaveIgreja: m[3] };
+  return m && { uf: m[1].toUpperCase(), cidade: nomeCidade(m[1], m[2]), igreja: nomesGuardados()[path] ?? titulo(m[3]), chaveIgreja: m[3] };
 }
 
 /** Nome da igreja para mostrar na tela. */
@@ -107,6 +133,17 @@ export function limparNome(texto, cidade) {
     if (!/(^|_)(santa|santo|sao|nova|novo|vila|jardim|bairro|alto|de|do|da|dos|das)$/.test(resto)) k = resto;
   }
   return k.replace(/^(de|do|da|em)_/, '').replace(/^_+|_+$/g, '');
+}
+
+/** O mesmo que limparNome, mas devolve o nome como a pessoa escreveu: "IASD Praia Âncora" → "Praia Âncora". */
+export function nomeLimpo(texto, cidade) {
+  const k = limparNome(texto, cidade);
+  const palavras = texto.trim().split(/\s+/);
+  for (let i = 0; i < palavras.length; i++) for (let j = palavras.length; j > i; j--) {
+    const parte = palavras.slice(i, j).join(' ');
+    if (chave(parte) === k) return parte;
+  }
+  return titulo(k);
 }
 
 function distancia(a, b) {

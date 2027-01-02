@@ -22,6 +22,7 @@
  *    #equipe          → gestão da equipe (lider/diretor/associado/root)
  *    #acessos         → acessos em cascata e histórico (diretor/associado/root)
  *    #suporte         → chamados: líderes abrem, administrador responde
+ *    #igrejas         → lista de igrejas (departamental/coordenador/root)
  *    #perfil          → perfil do usuário logado
  * ═══════════════════════════════════════════════════════════════════
  */
@@ -104,6 +105,13 @@ const ROTAS = new Map([
     tela:    'tela-chamados',
     titulo:  '7° Tom — Suporte',
     papeis:  [...PAPEIS_GESTAO],
+    publica: false,
+  }],
+
+  ['igrejas', {
+    tela:    'tela-igrejas',
+    titulo:  '7° Tom — Igrejas',
+    papeis:  ['departamental', 'coordenador'],
     publica: false,
   }],
 

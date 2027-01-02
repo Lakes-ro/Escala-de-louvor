@@ -26,7 +26,8 @@ import { Agenda } from './agenda.js';
 import { DB }     from './db.js';
 import { esc } from './seguranca.js';
 import { nomeMusico } from './funcoes.js';
-import { NOME_PAPEL } from './papeis.js';
+import { NOME_PAPEL, ehCoordenacao } from './papeis.js';
+import { htmlCartaoIgrejas, preencherCartaoIgrejas } from './cartao-igrejas.js';
 
 
 /* ═══════════════════════════════════════════════════════════════════
@@ -501,6 +502,7 @@ async function renderizar({ silencioso = false } = {}) {
     const html = `
       <div class="dash-inner">
         ${htmlSaudacao(usuario)}
+        ${ehCoordenacao(usuario.papel) ? htmlCartaoIgrejas() : ''}
         ${htmlAlteracoesBanda(alteracoes)}
         ${htmlMinhasEscalas(minhas)}
         ${htmlProximoEvento(proximoItem)}
@@ -513,6 +515,7 @@ async function renderizar({ silencioso = false } = {}) {
 
     // Registra listeners nos botões de navegação
     _vincularNavegacao(tela);
+    preencherCartaoIgrejas(tela);
     tela.querySelector('#btn-alteracoes-vistas')?.addEventListener('click', async () => {
       await DB.alteracoesBanda.marcarVistas();
       renderizar();

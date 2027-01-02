@@ -88,9 +88,11 @@
 import { supabase, listarIndisponiveis, definirIndisponibilidade, definirTomEscala, listarAlteracoesBanda,
          obterAgendaIgreja, salvarAgendaIgreja, listarChamados, abrirChamado, responderChamado, mudarStatusChamado,
          resolverFalhas, carregarAcessos, carregarPainelGestao, carregarPainelLinks, obterLinksMusica, avisarMusicaNaoAchada,
+         carregarIgrejas, salvarIgreja, confirmarIgreja, removerIgreja,
          faltouRede, lerDeNovo, temSessaoRemota, escolherIgreja, tentarRedeDeNovo } from './db-supabase.js';
 import { mudou, juntarCampos, CAMPOS_ESCALA, CAMPOS_MUSICA } from './juntar.js';
 import { EM_DEMO, NOME_BANCO_DEMO } from './demo-modo.js';
+import { guardarNomes } from './igreja.js';
 
 /* ═══════════════════════════════════════════════════════════════════
    ■ CONFIGURAÇÃO DO BANCO
@@ -2170,9 +2172,10 @@ async function comCopia(nome, buscar) {
  * Quem gerencia abre Acessos, Chamados e o painel sem internet mesmo que nunca
  * tenha entrado neles: guarda a primeira cópia, e a renova de hora em hora.
  */
-async function guardarCopias({ administrador }) {
+async function guardarCopias({ administrador, cuidaDeIgrejas }) {
   const buscas = { acessos: () => carregarAcessos(300), chamados: listarChamados };
   if (administrador) Object.assign(buscas, { gestao: carregarPainelGestao, links: carregarPainelLinks });
+  if (cuidaDeIgrejas) buscas.igrejas = carregarIgrejas;
   await Promise.all(Object.entries(buscas).map(async ([nome, buscar]) => {
     const guardada = await executar('config', 'readonly', (tx) => tx.objectStore('config').get(`copia:${nome}`));
     if (guardada && Date.now() - Date.parse(guardada.atualizadoEm) < 60 * 60 * 1000) return;
@@ -2370,6 +2373,23 @@ const chamados = {
   mudarStatus: (id, status) => _removerOuEnfileirar({ tipo: 'chamadoStatus', id, status }),
 };
 
+/** Lista de igrejas (tela-igrejas.js). Mudar exige internet: o banco confere nomes repetidos entre todos. */
+const igrejas = {
+  async listar() {
+    const r = await comCopia('igrejas', carregarIgrejas);
+    if (r.data) guardarNomes(r.data.igrejas);
+    return r;
+  },
+  salvar:    (igreja) => _mudarIgreja(salvarIgreja(igreja)),
+  confirmar: (path)   => _mudarIgreja(confirmarIgreja(path)),
+  remover:   (path)   => _mudarIgreja(removerIgreja(path)),
+};
+async function _mudarIgreja(pedido) {
+  const { error } = await pedido;
+  if (!error) return { ok: true };
+  return { erro: faltouRede(error) ? 'Sem internet. Conecte e tente de novo.' : _motivoRecusa(error) ?? 'Não foi possível salvar agora. Tente de novo.' };
+}
+
 const falhas = {
   async resolver(ids) {
     const r = await _removerOuEnfileirar({ tipo: 'falhas', id: ids[0], ids });
@@ -2503,6 +2523,7 @@ export const DB = {
   guardarCopias,
   perfil,
   chamados,
+  igrejas,
   falhas,
   apagarDadosLocais,
   apagarMenosPendentes,

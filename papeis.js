@@ -43,6 +43,9 @@ export const PAPEIS_GESTAO = Object.freeze(['root', 'departamental', 'coordenado
 /** Departamental e Coordenador: cuidam de várias igrejas e trabalham em uma por vez. */
 export const ehCoordenacao = (papel) => papel === 'departamental' || papel === 'coordenador';
 
+/** Quem vê e cuida da lista de igrejas. */
+export const cuidaDeIgrejas = (papel) => papel === 'root' || ehCoordenacao(papel);
+
 export const ordemPapel = (papel) => (NIVEL[papel] ?? 9) + (papel === 'associado' ? 0.5 : 0);
 
 /** Quem tem o papel `meu` pode cadastrar e alterar quem tem o papel `dele`? */

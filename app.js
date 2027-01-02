@@ -15,6 +15,7 @@ import { Agenda }        from './agenda.js';
 import { Aparelho, ehCampoDeTexto } from './aparelho.js';
 import { redeOk, tentarRedeDeNovo } from './db-supabase.js';
 import { init as iniciarIgrejaAtiva } from './igreja-ativa.js';
+import { cuidaDeIgrejas } from './papeis.js';
 import { OlhoSenha }     from './olho-senha.js';
 import { AchouMusica }   from './achou-musica.js';
 import { EM_DEMO, CPF_GENERICO_DEMO, entrarNaDemo } from './demo-modo.js';
@@ -301,7 +302,7 @@ const ModuloNavBar = (() => {
     document.addEventListener('7tom:rota-entrada', ev => {
       // O administrador não é escalado: no lugar de Escalas e Eventos ele tem Chamados e Equipe.
       const adm  = Auth.ehAdministrador();
-      const rota = adm && ev.detail.rota === 'acessos' ? 'equipe' : ev.detail.rota;
+      const rota = adm && ['acessos', 'igrejas'].includes(ev.detail.rota) ? 'equipe' : ev.detail.rota;
       document.querySelectorAll('[data-nav-para]').forEach(btn => {
         btn.hidden = (btn.dataset.navPara === 'administrador') !== adm;
       });
@@ -347,7 +348,7 @@ const ModuloSync = (() => {
     document.dispatchEvent(new CustomEvent('7tom:dados-atualizados'));
     const restam = esperando ? await DB.contarPendentes({ recusadas: false }).catch(() => 0) : 0;
     if (esperando && !restam && !EM_DEMO) ModuloToast.exibir(esperando === 1 ? 'A mudança que estava esperando foi enviada.' : `As ${esperando} mudanças que estavam esperando foram enviadas.`, 'sucesso');
-    (Auth.podeGerenciar() ? DB.guardarCopias({ administrador: Auth.ehAdministrador() }) : Promise.resolve())
+    (Auth.podeGerenciar() ? DB.guardarCopias({ administrador: Auth.ehAdministrador(), cuidaDeIgrejas: cuidaDeIgrejas(Auth.usuario?.papel) }) : Promise.resolve())
       .catch(() => {}).then(_avisarPronto);
     return ok;
   }
@@ -588,6 +589,7 @@ const ModuloTelas = (() => {
     equipe:  () => import('./tela-equipe.js').then(m => m.TelaEquipe),
     acessos: () => import('./tela-acessos.js').then(m => m.TelaAcessos),
     suporte: () => import('./tela-chamados.js').then(m => m.TelaChamados),
+    igrejas: () => import('./tela-igrejas.js').then(m => m.TelaIgrejas),
     eventos: () => import('./tela-eventos.js').then(m => m.TelaEventos),
     perfil:  () => import('./tela-perfil.js').then(m => m.TelaPerfil),
   };

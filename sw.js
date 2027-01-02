@@ -5,7 +5,7 @@
    ■ VERSÃO & NOMES DE CACHE
    Incrementar VERSAO_CACHE invalida e reconstrói todos os caches.
 ═══════════════════════════════════════════════════════════════════ */
-const VERSAO_CACHE = 'v46';
+const VERSAO_CACHE = 'v47';
 
 const CACHE_SHELL    = `7tom-shell-${VERSAO_CACHE}`;
 const CACHE_ASSETS   = `7tom-assets-${VERSAO_CACHE}`;
@@ -75,6 +75,8 @@ const SHELL_OBRIGATORIO = [
   './copia-seguranca.js',
   './falhas.js',
   './tela-gestao.js',
+  './tela-igrejas.js',
+  './cartao-igrejas.js',
 ];
 
 /* Assets opcionais — falha não impede a instalação */

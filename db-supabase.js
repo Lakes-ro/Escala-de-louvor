@@ -38,7 +38,7 @@ const LIMITE_MS     = 15 * 1000;
 const LIMITE_LONGO  = 60 * 1000;
 const LONGAS        = /sincronizar|copia_seguranca|listar_extras/;
 /** A pessoa está esperando por estas e elas não têm versão offline: sempre tentam. */
-const SEMPRE_TENTAR = /^sessao_|senha|membro|copia/;
+const SEMPRE_TENTAR = /^sessao_|senha|membro|copia|(salvar|confirmar|remover)_igreja/;
 
 let _semRedeAte = 0;      // até quando nem tentar
 let _tentarAte  = 0;      // a pessoa pediu para tentar: ignora o "offline" do navegador
@@ -576,6 +576,20 @@ export async function salvarCoordenacao(conta, senhaConfirmacao) {
   if (!r.error && !r.data?.erro) _invalidarLeitura();
   return r;
 }
+
+/* ── Lista de igrejas (administrador, Departamental e Coordenador) ── */
+export const carregarIgrejas = () => _api('api_igrejas', { token_input: _token });
+async function _mudarIgreja(nome, args) {
+  const r = await _api(nome, { token_input: _token, ...args });
+  if (!r.error) _invalidarLeitura();
+  return r;
+}
+/** path nulo = igreja nova. cidade: brasil.rj.<cidade> */
+export const salvarIgreja = ({ path, cidade, nome, tipo }) => _mudarIgreja('api_salvar_igreja', {
+  igreja_input: path, cidade_input: cidade, nome_input: nome, tipo_input: tipo,
+});
+export const confirmarIgreja = (path) => _mudarIgreja('api_confirmar_igreja', { igreja_input: path });
+export const removerIgreja = (path) => _mudarIgreja('api_remover_igreja', { igreja_input: path });
 
 /* ── Painel de gestão (só administrador) e registro de falhas ─────── */
 export const carregarPainelGestao = () => _api('api_painel_gestao', { token_input: _token });
