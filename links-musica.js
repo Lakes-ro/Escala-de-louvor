@@ -13,6 +13,7 @@
 import { Auth } from './auth.js';
 import { DB }   from './db.js';
 import { esc }  from './seguranca.js';
+import { ehVoz } from './funcoes.js';
 import { EM_DEMO } from './demo-modo.js';
 
 const SITES = Object.freeze({
@@ -73,7 +74,6 @@ export async function oQueFaco(funcaoNaEscala = '') {
     ...(cadastro?.instrumentos ?? []),
   ].map(f => String(f ?? '').trim()).filter(Boolean);
 
-  const ehVoz = (f) => /voca|voz|cant/i.test(f);
   const tipos = [];
   if (funcoes.some(f => !ehVoz(f))) tipos.push('tocar');
   if (funcoes.some(ehVoz))          tipos.push('cantar');

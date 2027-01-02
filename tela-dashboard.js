@@ -25,6 +25,7 @@ import { Router } from './router.js';
 import { Agenda } from './agenda.js';
 import { DB }     from './db.js';
 import { esc } from './seguranca.js';
+import { NOME_MUSICO } from './funcoes.js';
 
 
 /* ═══════════════════════════════════════════════════════════════════
@@ -58,7 +59,7 @@ const SAUDACAO_PAPEL = Object.freeze({
   'diretor':   'Diretor de Louvor',
   'associado': 'Associado',
   'lider_banda': 'Líder de banda',
-  'musico':    'Músico',
+  'musico':    NOME_MUSICO,
   'convidado': 'Convidado',
 });
 

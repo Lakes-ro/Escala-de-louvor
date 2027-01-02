@@ -11,49 +11,49 @@
 /** No padrão das igrejas reais (igreja.js), com uma cidade que não existe. */
 export const IGREJA = 'brasil.rj.cidade_exemplo__central';
 /** Aumentar ao mudar os dados: quem já abriu a demonstração recebe a base nova. */
-export const VERSAO_BASE = 3;
+export const VERSAO_BASE = 4;
 
 /** Visões do seletor. O CPF é só a chave local: nenhum deles é um CPF válido. */
 export const PERFIS = Object.freeze({
   lider:  { uid: 'demo-helena', cpf: '00000000001', rotulo: 'Líder geral',    papel: 'Líder Geral de Música', rota: 'geral' },
   banda:  { uid: 'demo-marcos', cpf: '00000000002', rotulo: 'Líder de banda', papel: 'Líder de Banda',        rota: 'dashboard' },
-  musico: { uid: 'demo-julia',  cpf: '00000000003', rotulo: 'Músico',         papel: 'Músico / Instrumento',  rota: 'dashboard' },
+  musico: { uid: 'demo-julia',  cpf: '00000000003', rotulo: 'Instrumentista e vocal', papel: 'Instrumentista e vocal',  rota: 'dashboard' },
 });
 
 /* [id, nome, papel, instrumentos, opções] */
 const PESSOAS = [
-  ['helena',   'Helena Duarte',    'diretor',     ['Vocal', 'Piano'],     { cpf: '00000000001' }],
-  ['renato',   'Renato Prado',     'associado',   ['Vocal']],
+  ['helena',   'Helena Duarte',    'diretor',     ['Mezzo-soprano', 'Piano'],     { cpf: '00000000001' }],
+  ['renato',   'Renato Prado',     'associado',   ['Barítono']],
   // Banda Maranata
-  ['marcos',   'Marcos Oliveira',  'lider_banda', ['Violão', 'Vocal'],    { cpf: '00000000002' }],
-  ['julia',    'Júlia Martins',    'musico',      ['Teclado', 'Vocal'],   { cpf: '00000000003' }],
+  ['marcos',   'Marcos Oliveira',  'lider_banda', ['Violão', 'Tenor'],    { cpf: '00000000002' }],
+  ['julia',    'Júlia Martins',    'musico',      ['Teclado', 'Contralto'],   { cpf: '00000000003' }],
   ['paulo',    'Paulo Nogueira',   'musico',      ['Baixo']],
   ['tiago',    'Tiago Reis',       'musico',      ['Bateria', 'Cajon']],
-  ['sara',     'Sara Lopes',       'musico',      ['Vocal']],
-  ['daniel',   'Daniel Freitas',   'musico',      ['Vocal', 'Violão']],
+  ['sara',     'Sara Lopes',       'musico',      ['Soprano']],
+  ['daniel',   'Daniel Freitas',   'musico',      ['Tenor', 'Violão']],
   // Banda Nova Canção
-  ['priscila', 'Priscila Ramos',   'lider_banda', ['Teclado', 'Vocal']],
+  ['priscila', 'Priscila Ramos',   'lider_banda', ['Teclado', 'Contralto']],
   ['lucas',    'Lucas Teixeira',   'musico',      ['Guitarra']],
   ['andre',    'André Vilela',     'musico',      ['Baixo']],
   ['felipe',   'Felipe Moura',     'musico',      ['Bateria']],
-  ['camila',   'Camila Rocha',     'musico',      ['Vocal']],
+  ['camila',   'Camila Rocha',     'musico',      ['Soprano']],
   ['bianca',   'Bianca Alves',     'musico',      ['Violino']],
   // Banda Alvorada
-  ['gustavo',  'Gustavo Pires',    'lider_banda', ['Violão', 'Vocal']],
+  ['gustavo',  'Gustavo Pires',    'lider_banda', ['Violão', 'Barítono']],
   ['rute',     'Rute Cardoso',     'musico',      ['Piano']],
   ['esther',   'Esther Lima',      'musico',      ['Flauta']],
   ['mateus',   'Mateus Cunha',     'musico',      ['Cajon', 'Percussão']],
-  ['debora',   'Débora Nunes',     'musico',      ['Vocal']],
+  ['debora',   'Débora Nunes',     'musico',      ['Contralto']],
   // Ainda fora das escalas
   ['otavio',   'Otávio Brandão',   'musico',      ['Guitarra', 'Baixo']],
-  ['larissa',  'Larissa Melo',     'convidado',   ['Vocal'],              { senhaProvisoria: true }],
+  ['larissa',  'Larissa Melo',     'convidado',   ['Soprano'],              { senhaProvisoria: true }],
   ['vitor',    'Vítor Sales',      'musico',      ['Bateria'],            { ativo: false }],
 ];
 
 const BANDAS = [
-  { nome: 'Banda Maranata',    formacao: { marcos: 'Violão', julia: 'Teclado', paulo: 'Baixo', tiago: 'Bateria', sara: 'Vocal', daniel: 'Vocal' } },
-  { nome: 'Banda Nova Canção', formacao: { priscila: 'Teclado', lucas: 'Guitarra', andre: 'Baixo', felipe: 'Bateria', camila: 'Vocal', bianca: 'Violino' } },
-  { nome: 'Banda Alvorada',    formacao: { gustavo: 'Violão', rute: 'Piano', esther: 'Flauta', mateus: 'Cajon', debora: 'Vocal' } },
+  { nome: 'Banda Maranata',    formacao: { marcos: 'Violão', julia: 'Teclado', paulo: 'Baixo', tiago: 'Bateria', sara: 'Soprano', daniel: 'Tenor' } },
+  { nome: 'Banda Nova Canção', formacao: { priscila: 'Teclado', lucas: 'Guitarra', andre: 'Baixo', felipe: 'Bateria', camila: 'Soprano', bianca: 'Violino' } },
+  { nome: 'Banda Alvorada',    formacao: { gustavo: 'Violão', rute: 'Piano', esther: 'Flauta', mateus: 'Cajon', debora: 'Contralto' } },
 ];
 
 /* [título, tom, coleção, cifra] */
@@ -211,7 +211,7 @@ export function criarBase() {
     const base = _dia(sabado, 7 * s);
     const [bS, bD, bQ] = [0, 1, 2].map(k => BANDAS[mod(s + k, 3)]);
     const proxima = s === 0;
-    const formS = s === 3 ? { marcos: 'Violão', sara: 'Vocal' } : bS.formacao;   // escala começada, ainda incompleta
+    const formS = s === 3 ? { marcos: 'Violão', sara: 'Soprano' } : bS.formacao;   // escala começada, ainda incompleta
     nova('sabado-manha', `Culto de Sábado · ${bS.nome}`, base, '09:00',
       proxima ? [1, 3, 6, 14] : s === 3 ? [] : repertorio(s + 20, 4), formS, proxima ? {
         tons: { 1: 'A' },

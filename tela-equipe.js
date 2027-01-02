@@ -43,6 +43,7 @@ import { htmlNavEquipe, vincularNavEquipe } from './tela-acessos.js';
 import { esc } from './seguranca.js';
 import { redefinirSenhaMembro } from './db-supabase.js';
 import { nomeIgreja, htmlCampoIgreja, vincularCampoIgreja } from './igreja.js';
+import { NOME_MUSICO, htmlCamposFuncoes, lerFuncoes } from './funcoes.js';
 
 const ID_TELA = 'tela-equipe';
 
@@ -59,7 +60,7 @@ const IC = Object.freeze({
 });
 
 const PAPEIS = Object.freeze([
-  { valor: 'musico',    label: 'Músico' },
+  { valor: 'musico',    label: NOME_MUSICO },
   { valor: 'lider_banda', label: 'Líder de banda' },
   { valor: 'associado', label: 'Associado' },
   { valor: 'diretor',   label: 'Diretor' },
@@ -73,12 +74,6 @@ const COR_PAPEL = Object.freeze({
   musico:    'badge-culto',
   convidado: '',
 });
-
-const INSTRUMENTOS = [
-  'Vocal','Violão','Guitarra','Baixo','Teclado','Piano',
-  'Bateria','Percussão','Violino','Violoncelo','Flauta',
-  'Trompete','Saxofone','Contrabaixo','Cajon','Pandeiro',
-];
 
 const _estado = { membros: [], filtrados: [], termoBusca: '' };
 
@@ -210,7 +205,6 @@ function htmlFormMembro(membro = null) {
   const cpfFormatado = !v.cpf ? ''
     : /^\d{11}$/.test(v.cpf) ? v.cpf.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4')
     : (v.cpfMascarado || '***.***.***-**');
-  const instrCheck = i => (v.instrumentos ?? []).includes(i) ? 'checked' : '';
   const ehEuMesmo = edit && Auth.usuario?.cpf === v.cpf;
   // Cascata: root escolhe qualquer papel; líderes só Músico/Convidado.
   // Ninguém muda o próprio papel (o banco também recusa).
@@ -235,7 +229,7 @@ function htmlFormMembro(membro = null) {
           <div class="campo-grupo">
             <label class="campo-label" for="fm-nome">Nome completo *</label>
             <input id="fm-nome" name="nome" class="campo-input" type="text"
-              required value="${esc(v.nome ?? '')}" placeholder="Nome do músico"
+              required value="${esc(v.nome ?? '')}" placeholder="Nome da pessoa"
               autocomplete="name" />
           </div>
           <div class="campo-grupo">
@@ -247,7 +241,7 @@ function htmlFormMembro(membro = null) {
               ${edit ? 'readonly aria-describedby="cpf-readonly-aviso"' : ''}
               autocomplete="off" />
             ${edit ? `<span id="cpf-readonly-aviso" class="campo-dica">O CPF não pode ser alterado.</span>`
-              : ehRootLogado ? `<span class="campo-dica">Um CPF pode ter até duas contas com papéis diferentes (ex.: a sua de administrador e outra de músico). No login, a senha decide qual conta abre.</span>` : ''}
+              : ehRootLogado ? `<span class="campo-dica">Um CPF pode ter até duas contas com papéis diferentes (ex.: a sua de administrador e outra de instrumentista e vocal). No login, a senha decide qual conta abre.</span>` : ''}
             <span class="campo-erro" id="fm-cpf-erro" hidden></span>
           </div>
           <div class="campo-grupo">
@@ -256,21 +250,11 @@ function htmlFormMembro(membro = null) {
               ${opcoesPapel}
             </select>
             <span class="campo-dica">${ehRootLogado
-              ? 'Diretor e Associado são líderes: têm os mesmos privilégios e cadastram os Músicos e Convidados da igreja deles.'
-              : 'Você cadastra Músicos e Convidados. Para novos líderes, abra um chamado na aba Suporte.'}</span>
+              ? 'Diretor e Associado são líderes: têm os mesmos privilégios e cadastram os instrumentistas, vocais e convidados da igreja deles.'
+              : 'Você cadastra instrumentistas, vocais e convidados. Para novos líderes, abra um chamado na aba Suporte.'}</span>
           </div>
           ${ehRootLogado ? htmlCampoIgreja(v.path) : ''}
-          <div class="campo-grupo">
-            <span class="campo-label">Instrumentos</span>
-            <div class="checkbox-grupo" role="group" aria-label="Instrumentos do membro">
-              ${INSTRUMENTOS.map(i => `
-                <label class="checkbox-label">
-                  <input type="checkbox" name="instrumento" value="${i}" ${instrCheck(i)} />
-                  ${i}
-                </label>
-              `).join('')}
-            </div>
-          </div>
+          ${htmlCamposFuncoes(v.instrumentos)}
           ${edit ? `
             <div class="campo-grupo">
               <label class="checkbox-label campo-label-toggle">
@@ -669,8 +653,7 @@ function _abrirModal(tela, membro) {
       return;
     }
 
-    const instrumentos = [...form.querySelectorAll('[name="instrumento"]:checked')]
-      .map(cb => cb.value);
+    const instrumentos = lerFuncoes(form, membro?.instrumentos);
 
     const btnSalvar = document.getElementById('btn-salvar-membro');
 
@@ -689,7 +672,7 @@ function _abrirModal(tela, membro) {
 
         if (btnSalvar) { btnSalvar.disabled = true; btnSalvar.textContent = 'Criando…'; }
 
-        const resultado = await Auth.criarUsuario(cpf, nome, papel, senhaConfirmacao, senhaInicial, pathOverride);
+        const resultado = await Auth.criarUsuario(cpf, nome, papel, senhaConfirmacao, senhaInicial, pathOverride, instrumentos);
 
         if (!resultado.ok) {
           if (erroEl) { erroEl.textContent = resultado.erro; erroEl.hidden = false; }

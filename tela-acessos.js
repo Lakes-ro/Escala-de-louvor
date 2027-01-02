@@ -28,6 +28,7 @@ import { nomeIgreja as formatarPath } from './igreja.js';
 import { Auth }   from './auth.js';
 import { Router } from './router.js';
 import { carregarAcessos, redefinirSenhaMembro, encerrarSessoesMembro, definirAtivoMembro, excluirMembro } from './db-supabase.js';
+import { NOME_MUSICO } from './funcoes.js';
 
 const ID_TELA = 'tela-acessos';
 
@@ -36,7 +37,7 @@ const PAPEL_LABEL = Object.freeze({
   diretor:   'Diretor',
   associado: 'Associado',
   lider_banda: 'Líder de banda',
-  musico:    'Músico',
+  musico:    NOME_MUSICO,
   convidado: 'Convidado',
 });
 const PAPEL_ORDEM = Object.freeze({ root: 0, diretor: 1, associado: 2, lider_banda: 3, musico: 4, convidado: 5 });
@@ -453,8 +454,8 @@ async function renderizar() {
   };
 
   const regraCascata = ehRoot()
-    ? 'Como administrador você vê e controla todas as igrejas. Você cadastra os líderes (Diretor e Associado) e escolhe a igreja de cada um; cada líder cadastra os Músicos e Convidados da própria igreja.'
-    : 'Você cadastra e gerencia os Músicos e Convidados da sua igreja. Para novos líderes ou mudanças de líder, abra um chamado na aba Suporte.';
+    ? 'Como administrador você vê e controla todas as igrejas. Você cadastra os líderes (Diretor e Associado) e escolhe a igreja de cada um; cada líder cadastra os instrumentistas, vocais e convidados da própria igreja.'
+    : 'Você cadastra e gerencia os instrumentistas, vocais e convidados da sua igreja. Para novos líderes ou mudanças de líder, abra um chamado na aba Suporte.';
 
   tela.innerHTML = `
     <div class="inner-page acessos-inner">
