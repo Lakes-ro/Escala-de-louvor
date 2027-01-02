@@ -541,8 +541,12 @@
     var(--cor-fundo-alt) 75%
   );
   background-size: 200% 100%;
-  animation: esqueleto 1.4s ease infinite;
+  /* Só aparece se a espera passar de um instante: sem isso, toda troca de tela pisca cinza. */
+  opacity: 0;
+  animation: esqueleto 1.4s ease infinite, esqueleto-surgir 0.2s ease 0.3s forwards;
 }
+
+@keyframes esqueleto-surgir { to { opacity: 1; } }
 
 @keyframes esqueleto {
   0%   { background-position: 200% 0; }
@@ -550,7 +554,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .dash-skeleton { animation: none; background: var(--cor-fundo-alt); }
+  .dash-skeleton { animation: esqueleto-surgir 1ms 0.3s forwards; background: var(--cor-fundo-alt); }
 }
 
 .dash-skeleton-saudacao { height: 80px; }

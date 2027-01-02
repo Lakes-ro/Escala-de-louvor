@@ -267,19 +267,10 @@ async function executar(stores, modo, operacao) {
 }
 
 async function listarViaCursor(nomeStore, nomeIndice = null, range = null) {
-  const db = await abrirConexao();
-  return new Promise((resolve, reject) => {
-    const tx    = db.transaction(nomeStore, 'readonly');
+  // getAll lê tudo de uma vez: um cursor faria uma ida ao banco por registro.
+  return executar(nomeStore, 'readonly', (tx) => {
     const store = tx.objectStore(nomeStore);
-    const fonte = nomeIndice ? store.index(nomeIndice) : store;
-    const req   = fonte.openCursor(range);
-    const itens = [];
-    req.onsuccess = (ev) => {
-      const cursor = ev.target.result;
-      if (cursor) { itens.push(cursor.value); cursor.continue(); }
-      else resolve(itens);
-    };
-    req.onerror = () => reject(req.error);
+    return (nomeIndice ? store.index(nomeIndice) : store).getAll(range);
   });
 }
 
@@ -753,6 +744,9 @@ const _retrato = (r, campos) => Object.fromEntries(Object.keys(campos).map(c => 
 const _baseDe = (antes, campos) =>
   (antes?.pendenteSync ? antes.base ?? null : antes?.remotoId != null ? _retrato(antes, campos) : null);
 
+// numeric: "Hino 2" vem antes de "Hino 10" (hinários na ordem do número).
+const _ordemTitulo = new Intl.Collator('pt-BR', { numeric: true });
+
 const musicas = {
   async buscarPorId(idPedido) {
     const id = await _idAtual('musicas', idPedido);
@@ -774,15 +768,7 @@ const musicas = {
   },
   async listarTodas() {
     const todas = await listarViaCursor('musicas');
-    // numeric: "Hino 2" vem antes de "Hino 10" (hinários na ordem do número).
-    return todas.sort((a, b) => a.titulo.localeCompare(b.titulo, 'pt-BR', { numeric: true }));
-  },
-  async buscarPorTitulo(termo) {
-    const todas = await this.listarTodas();
-    const t = termo.toLowerCase().normalize('NFD').replace(/\p{Mn}/gu, '');
-    return todas.filter(m =>
-      m.titulo.toLowerCase().normalize('NFD').replace(/\p{Mn}/gu, '').includes(t)
-    );
+    return todas.sort((a, b) => _ordemTitulo.compare(a.titulo, b.titulo));
   },
   remover(id) {
     return executar('musicas', 'readwrite', (tx) =>
@@ -852,26 +838,25 @@ const musicas = {
       const tx    = db.transaction('musicas', 'readwrite');
       const store = tx.objectStore('musicas');
 
-      if (idsRemotos.size) {
-        store.openCursor().onsuccess = (ev) => {
-          const c = ev.target.result;
-          if (!c) return;
-          const l = c.value;
-          if (l.remotoId != null && !l.pendenteSync && !idsRemotos.has(Number(l.remotoId))) {
-            apagadas.push(l.id);
-            c.delete();
+      // Quase sempre nada mudou: grava só a diferença, para não prender o banco
+      // (e a tela) regravando o catálogo inteiro a cada sincronização.
+      store.getAll().onsuccess = (ev) => {
+        const locais = new Map(ev.target.result.map(l => [Number(l.id), l]));
+        if (idsRemotos.size) {
+          for (const l of locais.values()) {
+            if (l.remotoId != null && !l.pendenteSync && !idsRemotos.has(Number(l.remotoId))) {
+              apagadas.push(l.id);
+              store.delete(l.id);
+            }
           }
-          c.continue();
-        };
-      }
+        }
 
-      lista.forEach(remota => {
-        const id = Number(remota.id);
-        store.get(id).onsuccess = (ev) => {
-          const local = ev.target.result;
+        lista.forEach(remota => {
+          const id    = Number(remota.id);
+          const local = locais.get(id);
           if (local?.pendenteSync) return;       // edição offline ainda não enviada
 
-          store.put({
+          const nova = {
             id,
             titulo:       remota.titulo,
             autor:        remota.autor ?? '',
@@ -889,9 +874,10 @@ const musicas = {
             pendenteSync: false,
             criadoEm:     remota.criado_em,
             atualizadoEm: remota.atualizado_em,
-          });
-        };
-      });
+          };
+          if (!local || JSON.stringify(local) !== JSON.stringify(nova)) store.put(nova);
+        });
+      };
 
       tx.oncomplete = () => resolve();
       tx.onerror    = () => reject(tx.error);
@@ -1127,14 +1113,16 @@ async function _sincronizarExtras(path) {
     return;
   }
 
+  const locais = new Map((await listarViaCursor('musicas')).map(m => [Number(m.id), m]));
   for (const extra of (data ?? [])) {
-    const id    = Number(extra.id);
-    const local = await musicas.buscarPorId(id);
+    const id     = Number(extra.id);
+    const mudou  = (m) => extra.colecao != null && extra.colecao !== (m.colecao ?? '');
+    let   local  = locais.get(id);
+    if (!local || !(mudou(local) || extra.mapa_gerado_em)) continue;
+    local = await musicas.buscarPorId(id);       // pode ter sido editada enquanto as outras eram vistas
     if (!local || local.pendenteSync || local.extrasPendentes) continue;
 
-    if (extra.colecao != null && extra.colecao !== (local.colecao ?? '')) {
-      await _putMusica({ ...local, colecao: extra.colecao });
-    }
+    if (mudou(local)) await _putMusica({ ...local, colecao: extra.colecao });
     // O mapa completo só é baixado quando o do servidor é mais novo/mais
     // revisado que o local (a lista traz apenas a "versão" de cada mapa).
     if (extra.mapa_gerado_em) {
@@ -2153,17 +2141,22 @@ async function esperarPouco(promessa, ms = 1500) {
  * @returns {Promise<{data, error, salvoEm?: string}>} salvoEm = veio do aparelho
  */
 async function comCopia(nome, buscar) {
-  const chave   = `copia:${nome}`;
-  const guardada = await executar('config', 'readonly', (tx) => tx.objectStore('config').get(chave));
+  const guardada = await copiaGuardada(nome);
   const limpezas = _limpezas;
   const busca = buscar().then(async (r) => {
-    if (!r.error && limpezas === _limpezas) await config.set(chave, r.data);   // quem pediu já saiu? não guarda
+    if (!r.error && limpezas === _limpezas) await config.set(`copia:${nome}`, r.data);   // quem pediu já saiu? não guarda
     return r;
   });
   if (!guardada) return busca;
   const r = await Promise.race([busca, new Promise(ok => setTimeout(() => ok(null), 4000))]);
   if (r && !(r.error && faltouRede(r.error))) return r;
-  return { data: guardada.valor, error: null, salvoEm: guardada.atualizadoEm };
+  return guardada;
+}
+
+/** A última resposta guardada, para mostrar na hora enquanto comCopia() busca a nova. null = nunca houve. */
+async function copiaGuardada(nome) {
+  const c = await executar('config', 'readonly', (tx) => tx.objectStore('config').get(`copia:${nome}`));
+  return c ? { data: c.valor, error: null, salvoEm: c.atualizadoEm } : null;
 }
 
 /**
@@ -2174,8 +2167,8 @@ async function guardarCopias({ administrador }) {
   const buscas = { acessos: () => carregarAcessos(300), chamados: listarChamados };
   if (administrador) Object.assign(buscas, { gestao: carregarPainelGestao, links: carregarPainelLinks });
   await Promise.all(Object.entries(buscas).map(async ([nome, buscar]) => {
-    const guardada = await executar('config', 'readonly', (tx) => tx.objectStore('config').get(`copia:${nome}`));
-    if (guardada && Date.now() - Date.parse(guardada.atualizadoEm) < 60 * 60 * 1000) return;
+    const guardada = await copiaGuardada(nome);
+    if (guardada && Date.now() - Date.parse(guardada.salvoEm) < 60 * 60 * 1000) return;
     await comCopia(nome, buscar);
   }));
 }
@@ -2338,9 +2331,13 @@ const perfil = {
 };
 
 const chamados = {
-  /** Chamados do servidor (ou a última cópia) com o que foi escrito aqui e ainda não foi enviado. */
-  async listar(autorNome) {
-    const r = await comCopia('chamados', listarChamados);
+  /**
+   * Chamados do servidor (ou a última cópia) com o que foi escrito aqui e ainda não foi enviado.
+   * soGuardados = sem esperar o servidor; null se nunca houve cópia.
+   */
+  async listar(autorNome, { soGuardados = false } = {}) {
+    const r = soGuardados ? await copiaGuardada('chamados') : await comCopia('chamados', listarChamados);
+    if (!r) return null;
     const fila = (await _lerFila()).filter(x => /^chamado/.test(x.tipo));
     if (r.error && !(faltouRede(r.error) && fila.length)) return r;
     const lista = structuredClone(Array.isArray(r.data) ? r.data : []);
@@ -2500,6 +2497,7 @@ export const DB = {
   contarPendentes,
   esperarPouco,
   comCopia,
+  copiaGuardada,
   guardarCopias,
   perfil,
   chamados,

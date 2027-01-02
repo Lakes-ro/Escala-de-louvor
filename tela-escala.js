@@ -20,6 +20,7 @@ import { Router } from './router.js';
 import { DB }     from './db.js';
 import { Agenda } from './agenda.js';
 import { esc } from './seguranca.js';
+import { comecarTela, trocarConteudo, desenharLista, semAcento } from './desenho.js';
 import { Cifras } from './cifras.js';
 import { htmlFolhaEscala } from './impressao-escala.js';
 import { EH_IOS } from './aparelho.js';
@@ -69,10 +70,6 @@ function garantirTelaNoDom() {
 
 function _iniciais(nome = '') {
   return nome.trim().split(' ').slice(0, 2).map(p => p[0]).join('').toUpperCase();
-}
-
-function _normalizar(s) {
-  return (s ?? '').toLowerCase().normalize('NFD').replace(/\p{Mn}/gu, '');
 }
 
 function htmlCabecalho(escala, itemAgenda, podeGerenciar) {
@@ -489,15 +486,13 @@ function htmlItemMusicaSelecionavel(m, uso) {
   `;
 }
 
-function htmlListaMusicasSelecionaveis(musicas, uso) {
-  return musicas.length
-    ? `<ul class="musicas-lista" role="listbox" aria-label="Músicas disponíveis">
-        ${musicas.map(m => htmlItemMusicaSelecionavel(m, uso)).join('')}
-       </ul>`
-    : `<p class="escala-vazio">Nenhuma música encontrada.</p>`;
+function _mostrarMusicasSelecionaveis(alvo, musicas, uso) {
+  desenharLista(alvo, [{ abre: '<ul class="musicas-lista" role="list" aria-label="Músicas disponíveis">', itens: musicas }],
+    m => htmlItemMusicaSelecionavel(m, uso));
+  if (!musicas.length) alvo.innerHTML = '<p class="escala-vazio">Nenhuma música encontrada.</p>';
 }
 
-function htmlModalAdicionarMusica(musicas, uso) {
+function htmlModalAdicionarMusica(uso) {
   return `
     <div class="modal-overlay" id="modal-add-musica" role="dialog"
       aria-modal="true" aria-labelledby="modal-add-musica-titulo">
@@ -519,9 +514,7 @@ function htmlModalAdicionarMusica(musicas, uso) {
 
         ${uso ? '<p class="musica-uso musica-uso-dica">Sem data: não aparece nos cultos dos últimos 6 meses.</p>' : ''}
 
-        <div id="add-musica-resultado">
-          ${htmlListaMusicasSelecionaveis(musicas, uso)}
-        </div>
+        <div id="add-musica-resultado"></div>
       </div>
     </div>
   `;
@@ -530,11 +523,12 @@ function htmlModalAdicionarMusica(musicas, uso) {
 async function _abrirModalAdicionarMusica(tela, escalaId) {
   document.getElementById('modal-add-musica')?.remove();
 
-  let escala, catalogo;
+  let escala, catalogo, uso;
   try {
-    [escala, catalogo] = await Promise.all([
+    [escala, catalogo, uso] = await Promise.all([
       DB.escalas.buscarPorId(escalaId),
       DB.musicas.listarTodas(),
+      usoDasMusicas().catch(() => null),
     ]);
   } catch (e) {
     console.error('[TelaEscala] Erro ao carregar catálogo de músicas:', e);
@@ -542,11 +536,11 @@ async function _abrirModalAdicionarMusica(tela, escalaId) {
   }
   if (!escala) return;
 
-  const uso         = await usoDasMusicas().catch(() => null);
+  document.getElementById('modal-add-musica')?.remove();   // dois toques seguidos no botão
   const idsAtuais   = new Set(escala.musicaIds ?? []);
-  const disponiveis = catalogo.filter(m => !idsAtuais.has(m.id));
+  const disponiveis = catalogo.filter(m => !idsAtuais.has(m.id)).map(m => ({ ...m, paraBusca: semAcento(m.titulo) }));
 
-  tela.insertAdjacentHTML('beforeend', htmlModalAdicionarMusica(disponiveis, uso));
+  tela.insertAdjacentHTML('beforeend', htmlModalAdicionarMusica(uso));
 
   const modal  = document.getElementById('modal-add-musica');
   const fechar = () => modal.remove();
@@ -554,56 +548,55 @@ async function _abrirModalAdicionarMusica(tela, escalaId) {
   document.getElementById('btn-fechar-add-musica')?.addEventListener('click', fechar);
   modal.addEventListener('click', ev => { if (ev.target === modal) fechar(); });
 
+  const resultado  = document.getElementById('add-musica-resultado');
   const inputBusca = document.getElementById('input-busca-add-musica');
   inputBusca?.addEventListener('input', () => {
-    const termo     = _normalizar(inputBusca.value);
-    const filtradas = disponiveis.filter(m => _normalizar(m.titulo).includes(termo));
-    const resultado = document.getElementById('add-musica-resultado');
-    if (resultado) {
-      resultado.innerHTML = htmlListaMusicasSelecionaveis(filtradas, uso);
-      _vincularSelecaoMusica(resultado, escalaId, fechar);
-    }
+    const termo = semAcento(inputBusca.value.trim());
+    _mostrarMusicasSelecionaveis(resultado, disponiveis.filter(m => m.paraBusca.includes(termo)), uso);
   });
 
-  _vincularSelecaoMusica(modal, escalaId, fechar);
+  _mostrarMusicasSelecionaveis(resultado, disponiveis, uso);
+  _vincularSelecaoMusica(resultado, escalaId, fechar);
 
   requestAnimationFrame(() => inputBusca?.focus());
 }
 
-function _vincularSelecaoMusica(escopo, escalaId, fechar) {
-  escopo.querySelectorAll('.btn-ver-cifra-preview').forEach(btn => {
-    btn.addEventListener('click', () => {
-      Router.navegar('cifra', { id: btn.dataset.id });
-    });
-  });
+/** Um ouvinte só para a lista inteira: as músicas entram aos poucos, conforme a rolagem. */
+function _vincularSelecaoMusica(lista, escalaId, fechar) {
+  let adicionando = false;
+  lista.addEventListener('click', async ev => {
+    const btn = ev.target.closest('button[data-id]');
+    if (!btn) return;
+    if (btn.matches('.btn-ver-cifra-preview')) { Router.navegar('cifra', { id: btn.dataset.id }); return; }
+    if (adicionando) return;
+    adicionando = true;
 
-  escopo.querySelectorAll('.btn-selecionar-musica').forEach(btn => {
-    btn.addEventListener('click', async () => {
-      const musicaId = Number(btn.dataset.id);
-      btn.disabled = true;
-      btn.textContent = 'Adicionando…';
+    const musicaId = Number(btn.dataset.id);
+    btn.disabled = true;
+    btn.textContent = 'Adicionando…';
 
-      try {
-        const escala = await DB.escalas.buscarPorId(escalaId);
-        if (!escala) return;
+    try {
+      const escala = await DB.escalas.buscarPorId(escalaId);
+      if (!escala) return;
 
-        const idsAtuais = new Set(escala.musicaIds ?? []);
-        idsAtuais.add(musicaId);
-        escala.musicaIds = [...idsAtuais];
+      const idsAtuais = new Set(escala.musicaIds ?? []);
+      idsAtuais.add(musicaId);
+      escala.musicaIds = [...idsAtuais];
 
-        const resultado = await DB.escalas.salvarRemoto(escala, Auth.usuario?.path);
-        if (!resultado.ok) {
-          _avisarNaoEnviado(resultado, 'Sem conexão — salvo no aparelho, será enviado depois.');
-        }
-
-        fechar();
-        renderizar({ id: String(escalaId) });
-      } catch (e) {
-        console.error('[TelaEscala] Erro ao adicionar música:', e);
-        btn.disabled = false;
-        btn.innerHTML = `${IC.mais} Adicionar`;
+      const resultado = await DB.escalas.salvarRemoto(escala, Auth.usuario?.path);
+      if (!resultado.ok) {
+        _avisarNaoEnviado(resultado, 'Sem conexão — salvo no aparelho, será enviado depois.');
       }
-    });
+
+      fechar();
+      renderizar({ id: String(escalaId) });
+    } catch (e) {
+      console.error('[TelaEscala] Erro ao adicionar música:', e);
+      btn.disabled = false;
+      btn.innerHTML = `${IC.mais} Adicionar`;
+    } finally {
+      adicionando = false;
+    }
   });
 }
 
@@ -695,36 +688,36 @@ function htmlModalAlocarPasso2(usuario) {
   `;
 }
 
+/** Quem ainda pode entrar na escala, pelo que está no aparelho. */
+async function _membrosDisponiveis(escalaId) {
+  const [escala, alocacoes, usuarios] = await Promise.all([
+    DB.escalas.buscarPorId(escalaId),
+    DB.alocacoes.buscarPorEscala(escalaId),
+    DB.usuarios.listarTodos(),
+  ]);
+  const jaEstao = new Set(alocacoes.map(a => a.cpf));
+  const indisp  = escala ? await _indisponiveisNaData(escala.dataISO) : new Map();
+  // Quem tem conta de gestão e conta de músico no mesmo CPF só aparece pela
+  // conta de músico (o servidor também redireciona, por segurança).
+  return usuarios
+    .filter(u => !jaEstao.has(u.cpf) && u.escalavel !== false && u.ativo !== false)
+    .map(u => ({ ...u, indisponivel: indisp.has(u.cpf), motivoIndisponivel: indisp.get(u.cpf) ?? '' }))
+    // Quem pode tocar aparece primeiro; quem marcou que não pode vai para o fim.
+    .sort((a, b) => Number(a.indisponivel) - Number(b.indisponivel) || (a.nome ?? '').localeCompare(b.nome ?? ''));
+}
+
 async function _abrirModalAlocar(tela, escalaId) {
   document.getElementById('modal-alocar')?.remove();
 
-  let alocacoesAtuais, todosUsuarios;
+  let disponiveis;
   try {
-    const sessao = Auth.usuario;
-    if (sessao?.path) {
-      await DB.esperarPouco(DB.usuarios.sincronizarDeRemoto(sessao.path));
-    }
-
-    [alocacoesAtuais, todosUsuarios] = await Promise.all([
-      DB.alocacoes.buscarPorEscala(escalaId),
-      DB.usuarios.listarTodos(),
-    ]);
+    disponiveis = await _membrosDisponiveis(escalaId);
   } catch (e) {
     console.error('[TelaEscala] Erro ao carregar membros para alocação:', e);
     return;
   }
 
-  const cpfsAtuais  = new Set(alocacoesAtuais.map(a => a.cpf));
-  // Quem tem conta de gestão e conta de músico no mesmo CPF só aparece pela
-  // conta de músico (o servidor também redireciona, por segurança).
-  const escalaAtual = await DB.escalas.buscarPorId(escalaId);
-  const indisp      = escalaAtual ? await _indisponiveisNaData(escalaAtual.dataISO) : new Map();
-  const disponiveis = todosUsuarios
-    .filter(u => !cpfsAtuais.has(u.cpf) && u.escalavel !== false && u.ativo !== false)
-    .map(u => ({ ...u, indisponivel: indisp.has(u.cpf), motivoIndisponivel: indisp.get(u.cpf) ?? '' }))
-    // Quem pode tocar aparece primeiro; quem marcou que não pode vai para o fim.
-    .sort((a, b) => Number(a.indisponivel) - Number(b.indisponivel) || (a.nome ?? '').localeCompare(b.nome ?? ''));
-
+  document.getElementById('modal-alocar')?.remove();   // dois toques seguidos no botão
   tela.insertAdjacentHTML('beforeend', htmlModalAlocarPasso1(disponiveis));
 
   const modal  = document.getElementById('modal-alocar');
@@ -734,17 +727,28 @@ async function _abrirModalAlocar(tela, escalaId) {
   modal.addEventListener('click', ev => { if (ev.target === modal) fechar(); });
 
   const inputBusca = document.getElementById('input-busca-alocar');
-  inputBusca?.addEventListener('input', () => {
-    const termo      = _normalizar(inputBusca.value);
-    const filtrados  = disponiveis.filter(u => _normalizar(u.nome).includes(termo));
-    const resultado  = document.getElementById('alocar-resultado');
-    if (resultado) {
-      resultado.innerHTML = htmlListaMembrosSelecionaveis(filtrados);
-      _vincularSelecaoMembro(resultado, filtrados, modal, tela, escalaId, fechar);
-    }
-  });
+  const mostrar = () => {
+    const resultado = document.getElementById('alocar-resultado');
+    if (!modal.isConnected || !resultado) return;   // fechou, ou já escolheu a pessoa
+    const termo     = semAcento(inputBusca.value);
+    const filtrados = disponiveis.filter(u => semAcento(u.nome).includes(termo));
+    resultado.innerHTML = htmlListaMembrosSelecionaveis(filtrados);
+    _vincularSelecaoMembro(resultado, filtrados, modal, tela, escalaId, fechar);
+  };
+  inputBusca?.addEventListener('input', mostrar);
 
   _vincularSelecaoMembro(modal, disponiveis, modal, tela, escalaId, fechar);
+
+  // A equipe atual do servidor chega por trás; a lista só muda se alguém entrou ou saiu.
+  const path = Auth.usuario?.path;
+  if (path) DB.usuarios.sincronizarDeRemoto(path).then(async ok => {
+    if (!ok || !modal.isConnected) return;
+    const novos   = await _membrosDisponiveis(escalaId);
+    const retrato = (l) => JSON.stringify(l.map(({ atualizadoEm, ...u }) => u));
+    if (retrato(novos) === retrato(disponiveis)) return;
+    disponiveis = novos;
+    mostrar();
+  }).catch(e => console.warn('[TelaEscala] Equipe não atualizada:', e));
 
   requestAnimationFrame(() => inputBusca?.focus());
 }
@@ -848,20 +852,20 @@ async function renderizar(params = {}, { silencioso = false } = {}) {
 
   const escalaId = params.id ? Number(params.id) : null;
 
-  // Com dados novos do servidor, o conteúdo atual fica até o novo estar pronto.
-  if (!silencioso) tela.innerHTML = `
+  const jaTinha = silencioso || comecarTela(tela, `escala:${escalaId}`, `
     <div class="inner-page">
       <div class="dash-skeleton" style="height:80px;border-radius:var(--raio-lg)"></div>
       <div class="dash-skeleton" style="height:200px;border-radius:var(--raio-lg)"></div>
       <div class="dash-skeleton" style="height:160px;border-radius:var(--raio-lg)"></div>
-    </div>`;
+    </div>`);
 
   try {
     if (!escalaId) throw new Error('ID de escala não fornecido.');
 
-    const sessao = Auth.usuario;
-    if (sessao?.path && !silencioso) {
-      await DB.esperarPouco(DB.escalas.sincronizarDeRemoto(sessao.path));
+    // Só espera o servidor se esta escala ainda não está no aparelho (ex.: aberta por um link).
+    const path = Auth.usuario?.path;
+    if (path && !jaTinha && !(await DB.escalas.buscarPorId(escalaId))) {
+      await DB.esperarPouco(DB.escalas.sincronizarDeRemoto(path));
     }
 
     const [escala, alocacoesRaw] = await Promise.all([
@@ -920,10 +924,7 @@ async function renderizar(params = {}, { silencioso = false } = {}) {
 
     // Enquanto buscava, a pessoa pode ter começado a escrever ou aberto uma janela: não apaga.
     if (silencioso && _ocupada(tela)) return;
-    const rolagem = tela.scrollTop;
-    tela.innerHTML = html;
-    if (silencioso) tela.scrollTop = rolagem;
-    _vincularEventos(tela, escala);
+    if (trocarConteudo(tela, html, { seMudou: silencioso })) _vincularEventos(tela, escala);
 
   } catch (erro) {
     if (erro.message === ESCALA_SUMIU) console.warn('[TelaEscala 7° Tom]', erro.message);
@@ -1132,16 +1133,23 @@ function _mostrarFeedback(btn, msg) {
   setTimeout(() => { btn.textContent = original; btn.disabled = false; }, 1800);
 }
 
+/** Dados novos do servidor: redesenha se a tela estiver aberta e ninguém estiver mexendo nela. */
+function _conferir() {
+  const tela = document.getElementById(ID_TELA);
+  if (Router.rotaAtual === 'escala' && tela && !_ocupada(tela)) renderizar(Router.parametros, { silencioso: true });
+}
+
 function init() {
   garantirTelaNoDom();
   document.addEventListener('7tom:rota-entrada', (ev) => {
-    if (ev.detail.rota === 'escala') renderizar(ev.detail.params);
+    if (ev.detail.rota !== 'escala') return;
+    ev.detail.esperar?.(renderizar(ev.detail.params));
+    // Abre com o que está no aparelho; o que a equipe mudou chega por trás.
+    const path = Auth.usuario?.path;
+    if (path) DB.escalas.sincronizarDeRemoto(path).then(ok => { if (ok) _conferir(); })
+      .catch(e => console.warn('[TelaEscala 7° Tom] Atualização por trás falhou:', e));
   });
-  // Dados novos do servidor: redesenha se a tela estiver aberta e ninguém estiver mexendo nela.
-  document.addEventListener('7tom:dados-atualizados', () => {
-    const tela = document.getElementById(ID_TELA);
-    if (Router.rotaAtual === 'escala' && tela && !_ocupada(tela)) renderizar(Router.parametros, { silencioso: true });
-  });
+  document.addEventListener('7tom:dados-atualizados', _conferir);
 }
 
 export const TelaEscala = { init, renderizar };

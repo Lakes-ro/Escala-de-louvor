@@ -20,6 +20,7 @@ import { Router }   from './router.js';
 import { DB }       from './db.js';
 import { Agenda }   from './agenda.js';
 import { esc } from './seguranca.js';
+import { comecarTela, trocarConteudo } from './desenho.js';
 import { abrirCopiaSeguranca } from './copia-seguranca.js';
 import { NOME_PAPEL, ehCoordenacao } from './papeis.js';
 import { nomeMusico, htmlCamposFuncoes, lerFuncoes } from './funcoes.js';
@@ -347,11 +348,11 @@ async function renderizar() {
   const sessao = Auth.usuario;
   if (!sessao) { Router.navegar('acesso', {}, true); return; }
 
-  tela.innerHTML = `<div class="inner-page">
+  comecarTela(tela, 'perfil', `<div class="inner-page">
     <div class="dash-skeleton" style="height:140px"></div>
     <div class="dash-skeleton" style="height:100px"></div>
     <div class="dash-skeleton" style="height:260px"></div>
-  </div>`;
+  </div>`);
 
   try {
     const [usuario, alocacoes] = await Promise.all([
@@ -381,13 +382,13 @@ const usuarioFinal = {
     // O administrador é o suporte, não toca: sem datas em que não pode nem histórico de escalas.
     const ehRoot = usuarioFinal.funcao_id === 'root';
 
-    tela.innerHTML = `
+    trocarConteudo(tela, `
       <div class="inner-page perfil-inner">
         ${htmlCabecalhoPerfil(usuarioFinal)}
         ${htmlAcoesRapidas(ehRoot)}
         ${ehRoot ? '' : htmlIndisponibilidade(minhasIndisp) + htmlHistoricoParticipacoes(alocacoes, escalas)}
       </div>
-    `;
+    `);
 
     _vincularEventos(tela, usuarioFinal);
     _vincularIndisponibilidade(tela, sessao.cpf);

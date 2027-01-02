@@ -53,6 +53,7 @@ const SHELL_OBRIGATORIO = [
   './lider-banda.js',
   './igreja-ativa.js',
   './uso-musica.js',
+  './desenho.js',
   './aparelho.js',
   './olho-senha.js',
   './tela-dashboard.js',

@@ -25,6 +25,7 @@ import { Router } from './router.js';
 import { Agenda } from './agenda.js';
 import { DB }     from './db.js';
 import { esc } from './seguranca.js';
+import { comecarTela, trocarConteudo } from './desenho.js';
 import { nomeMusico } from './funcoes.js';
 import { NOME_PAPEL } from './papeis.js';
 
@@ -464,15 +465,14 @@ async function renderizar({ silencioso = false } = {}) {
     return gestao.renderizar(tela, { silencioso });
   }
 
-  // Estado de carregamento (com dados novos do servidor, o painel atual fica até o novo estar pronto)
-  if (!silencioso) tela.innerHTML = `
+  if (!silencioso) comecarTela(tela, 'inicio', `
     <div class="dash-carregando" role="status" aria-live="polite">
       <span class="sr-only">Carregando painel…</span>
       <div class="dash-skeleton dash-skeleton-saudacao"></div>
       <div class="dash-skeleton dash-skeleton-card"></div>
       <div class="dash-skeleton dash-skeleton-lista"></div>
     </div>
-  `;
+  `);
 
   try {
     // Carrega agenda da semana e próximo evento em paralelo
@@ -509,7 +509,8 @@ async function renderizar({ silencioso = false } = {}) {
       </div>
     `;
 
-    tela.innerHTML = html;
+    if (silencioso && document.querySelector('.modal-overlay')) return;   // abriu uma janela enquanto isso
+    if (!trocarConteudo(tela, html, { seMudou: silencioso })) return;
 
     // Registra listeners nos botões de navegação
     _vincularNavegacao(tela);

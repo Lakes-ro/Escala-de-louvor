@@ -23,6 +23,7 @@
 import { Agenda } from './agenda.js';
 import { Router } from './router.js';
 import { esc } from './seguranca.js';
+import { comecarTela } from './desenho.js';
 import { nomeIgreja } from './igreja.js';
 import { PARTES } from './falhas.js';
 import { carregarPainelGestao } from './db-supabase.js';
@@ -288,17 +289,23 @@ function mensagemErro(error) {
  * @param {{ silencioso?: boolean }} [opcoes]  true = mantém o painel atual enquanto busca
  */
 export async function renderizar(tela, { silencioso = false } = {}) {
-  if (!silencioso || !_dados) tela.innerHTML = `
+  if (!silencioso && !comecarTela(tela, 'gestao', `
     <div class="inner-page" role="status"><span class="sr-only">Carregando painel…</span>
       <div class="dash-skeleton dash-skeleton-saudacao"></div>
       <div class="dash-skeleton dash-skeleton-card"></div>
-      <div class="dash-skeleton dash-skeleton-lista"></div></div>`;
+      <div class="dash-skeleton dash-skeleton-lista"></div></div>`)) {
+    // Mostra o último painel guardado enquanto o novo não chega.
+    const guardada = await DB.copiaGuardada('gestao');
+    _dados   = guardada?.data ?? null;
+    _salvoEm = guardada?.salvoEm ?? null;
+    if (_dados) desenhar(tela);
+  }
   const { data, error, salvoEm } = await DB.comCopia('gestao', carregarPainelGestao);
   // Enquanto buscava, a pessoa pode ter aberto uma janela (ex.: cópia de segurança): não apaga.
-  if (silencioso && _dados && tela.querySelector('.modal-overlay')) return;
+  if (_dados && tela.querySelector('.modal-overlay')) return;
   if (error) {
     if (/SESSAO_INVALIDA/.test(error.message ?? '')) return;   // o app já está voltando ao login
-    if (silencioso && _dados) {
+    if (_dados) {
       window.__7tomToast?.exibir(mensagemErro(error), 'erro');
       desenhar(tela);
       return;
@@ -315,5 +322,5 @@ export async function renderizar(tela, { silencioso = false } = {}) {
   _dados = data;
   _salvoEm = salvoEm ?? null;
   desenhar(tela);
-  if (silencioso) tela.scrollTop = rolagem;
+  tela.scrollTop = rolagem;
 }

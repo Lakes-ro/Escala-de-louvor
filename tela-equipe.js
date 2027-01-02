@@ -41,6 +41,7 @@ import { Router } from './router.js';
 import { DB }     from './db.js';
 import { htmlNavEquipe, vincularNavEquipe } from './tela-acessos.js';
 import { esc } from './seguranca.js';
+import { comecarTela, trocarConteudo } from './desenho.js';
 import { redefinirSenhaMembro, redeOk } from './db-supabase.js';
 import { REGIAO, nomeIgreja, htmlCampoIgreja, vincularCampoIgreja, textoAlcance, htmlCampoAlcance, vincularCampoAlcance } from './igreja.js';
 import { NOME_PAPEL, COR_PAPEL, podeGerir, ehCoordenacao } from './papeis.js';
@@ -506,6 +507,22 @@ function _atualizarLista() {
   }
 }
 
+/** Traz a equipe do servidor por trás; a lista só muda se algo mudou nela. */
+async function _buscarEquipe() {
+  const path = Auth.usuario?.path;
+  if (!path) return;
+  try {
+    if (!(await DB.usuarios.sincronizarDeRemoto(path)) || Router.rotaAtual !== 'equipe') return;
+    const novos   = await DB.usuarios.listarTodos();
+    const retrato = (l) => JSON.stringify(l.map(({ atualizadoEm, ...u }) => u));
+    if (retrato(novos) === retrato(_estado.membros)) return;
+    _estado.membros = novos;
+    const total = document.querySelector(`#${ID_TELA} .escala-secao-contagem`);
+    if (total) total.textContent = novos.length;
+    _atualizarLista();
+  } catch (e) { console.warn('[TelaEquipe 7° Tom] Atualização por trás falhou:', e); }
+}
+
 async function renderizar() {
   const tela = document.getElementById(ID_TELA);
   if (!tela) return;
@@ -515,21 +532,16 @@ async function renderizar() {
     return;
   }
 
-  tela.innerHTML = `<div class="inner-page">
+  comecarTela(tela, 'equipe', `<div class="inner-page">
     <div class="dash-skeleton" style="height:52px"></div>
     <div class="dash-skeleton" style="height:320px"></div>
-  </div>`;
+  </div>`);
 
   try {
-    const sessao = Auth.usuario;
-    if (sessao?.path) {
-      await DB.esperarPouco(DB.usuarios.sincronizarDeRemoto(sessao.path));
-    }
-
     _estado.membros = await DB.usuarios.listarTodos();
     aplicarFiltros();
 
-    tela.innerHTML = `
+    trocarConteudo(tela, `
       <div class="inner-page equipe-inner">
         ${htmlNavEquipe('equipe', `<span class="escala-secao-contagem">${_estado.membros.length}</span>`)}
         <div class="musicas-barra">
@@ -552,9 +564,10 @@ async function renderizar() {
           A entrada é exclusivamente pelo CPF. Participação voluntária.
         </p>
       </div>
-    `;
+    `);
 
     _vincularEventos(tela);
+    _buscarEquipe();
 
   } catch (erro) {
     console.error('[TelaEquipe 7° Tom]', erro);

@@ -21,6 +21,7 @@ import { DB }     from './db.js';
 import { Agenda } from './agenda.js';
 import { htmlOpcoesLider, definirLider } from './lider-banda.js';
 import { esc } from './seguranca.js';
+import { comecarTela, trocarConteudo } from './desenho.js';
 
 const ID_TELA = 'tela-escalas';
 
@@ -337,11 +338,10 @@ async function renderizar({ silencioso = false } = {}) {
   const tela = document.getElementById(ID_TELA);
   if (!tela) return;
 
-  // Com dados novos do servidor, o conteúdo atual fica até o novo estar pronto.
-  if (!silencioso) tela.innerHTML = `<div class="inner-page">
+  if (!silencioso) comecarTela(tela, 'escalas', `<div class="inner-page">
     <div class="dash-skeleton" style="height:52px"></div>
     <div class="dash-skeleton" style="height:300px"></div>
-  </div>`;
+  </div>`);
 
   try {
     const { inicio, fim } = calcularIntervalo(_estado.periodo);
@@ -390,7 +390,7 @@ async function renderizar({ silencioso = false } = {}) {
          </ul>`
       : htmlListaVazia(_estado.periodo);
 
-    tela.innerHTML = `
+    const html = `
       <div class="inner-page escalas-inner">
         <h1 class="dash-secao-titulo">${IC.historico} Escalas</h1>
         ${htmlFiltros(podeGer)}
@@ -401,7 +401,8 @@ async function renderizar({ silencioso = false } = {}) {
       </div>
     `;
 
-    _vincularEventos(tela, podeGer);
+    if (silencioso && document.querySelector('.modal-overlay')) return;   // abriu uma janela enquanto isso
+    if (trocarConteudo(tela, html, { seMudou: silencioso })) _vincularEventos(tela, podeGer);
 
   } catch (erro) {
     console.error('[TelaEscalas 7° Tom]', erro);

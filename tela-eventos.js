@@ -27,6 +27,7 @@ import { Router } from './router.js';
 import { DB }     from './db.js';
 import { Agenda } from './agenda.js';
 import { esc } from './seguranca.js';
+import { comecarTela, trocarConteudo } from './desenho.js';
 
 const ID_TELA = 'tela-eventos';
 
@@ -267,19 +268,13 @@ async function renderizar({ silencioso = false } = {}) {
   const tela = document.getElementById(ID_TELA);
   if (!tela) return;
 
-  // Com dados novos do servidor, o conteúdo atual fica até o novo estar pronto.
-  if (!silencioso) tela.innerHTML = `<div class="inner-page">
+  if (!silencioso) comecarTela(tela, 'eventos', `<div class="inner-page">
     <div class="dash-skeleton" style="height:52px"></div>
     <div class="dash-skeleton" style="height:260px"></div>
     <div class="dash-skeleton" style="height:220px"></div>
-  </div>`;
+  </div>`);
 
   try {
-    // Com internet, traz os eventos e respostas da equipe antes de mostrar.
-    const path = Auth.usuario?.path;
-    if (path && !silencioso) {
-      await DB.esperarPouco(DB.enviarPendentes(path).then(() => DB.eventos.sincronizarDeRemoto(path)));
-    }
     const nomes = new Map((await DB.usuarios.listarTodos().catch(() => [])).map(u => [u.cpf, u.nome]));
 
     const [eventosBrutos, minhasRespostasBrutos] = await Promise.all([
@@ -319,7 +314,7 @@ async function renderizar({ silencioso = false } = {}) {
            <p class="dash-card-vazio-texto">Nenhum evento próximo. Tudo tranquilo! 🎵</p>
          </div>`;
 
-    tela.innerHTML = `
+    const html = `
       <div class="inner-page eventos-inner">
         <div class="escala-secao-header" style="margin-bottom:var(--esp-2)">
           <h1 class="dash-secao-titulo">Eventos
@@ -343,7 +338,8 @@ async function renderizar({ silencioso = false } = {}) {
       </div>
     `;
 
-    _vincularEventos(tela, dadosEventos);
+    if (silencioso && document.querySelector('.modal-overlay')) return;   // abriu uma janela enquanto isso
+    if (trocarConteudo(tela, html, { seMudou: silencioso })) _vincularEventos(tela, dadosEventos);
 
   } catch (erro) {
     console.error('[TelaEventos 7° Tom]', erro);
@@ -472,12 +468,18 @@ function _abrirModalEvento(tela) {
 function init() {
   garantirTelaNoDom();
   document.addEventListener('7tom:rota-entrada', ev => {
-    if (ev.detail.rota === 'eventos') renderizar();
+    if (ev.detail.rota !== 'eventos') return;
+    ev.detail.esperar?.(renderizar());
+    // Abre com o que está no aparelho; eventos e respostas da equipe chegam por trás.
+    const path = Auth.usuario?.path;
+    if (path) DB.enviarPendentes(path).then(() => DB.eventos.sincronizarDeRemoto(path)).then(ok => { if (ok) conferir(); })
+      .catch(e => console.warn('[TelaEventos 7° Tom] Atualização por trás falhou:', e));
   });
   // Dados novos do servidor: redesenha se a tela estiver aberta e sem janela aberta.
-  document.addEventListener('7tom:dados-atualizados', () => {
+  const conferir = () => {
     if (Router.rotaAtual === 'eventos' && !document.querySelector('.modal-overlay')) renderizar({ silencioso: true });
-  });
+  };
+  document.addEventListener('7tom:dados-atualizados', conferir);
 }
 
 export const TelaEventos = { init, renderizar };

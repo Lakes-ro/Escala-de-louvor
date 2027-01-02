@@ -26,6 +26,7 @@
 
 import { nomeIgreja as formatarPath, textoAlcance } from './igreja.js';
 import { Auth }   from './auth.js';
+import { comecarTela, trocarConteudo } from './desenho.js';
 import { DB }     from './db.js';
 import { Router } from './router.js';
 import { carregarAcessos, redefinirSenhaMembro, encerrarSessoesMembro, definirAtivoMembro, excluirMembro } from './db-supabase.js';
@@ -409,24 +410,46 @@ function atualizarConteudo() {
   if (el) el.innerHTML = htmlConteudo();
 }
 
+let _vez = 0;
+
 async function renderizar() {
   const tela = document.getElementById(ID_TELA);
   if (!tela) return;
+  const vez = ++_vez;
 
   if (!Auth.podeGerenciar()) {
     Router.navegar('dashboard', {}, true);
     return;
   }
 
-  tela.innerHTML = `<div class="inner-page">
+  const jaTinha = comecarTela(tela, 'acessos', `<div class="inner-page">
     <div class="dash-skeleton" style="height:52px"></div>
     <div class="dash-skeleton" style="height:120px"></div>
     <div class="dash-skeleton" style="height:320px"></div>
-  </div>`;
+  </div>`);
 
   // api_acessos não traz o que cada um toca ou canta: vem do cadastro deste aparelho.
-  const [r, equipe] = await Promise.all([DB.comCopia('acessos', () => carregarAcessos(300)), DB.usuarios.listarPorPapel('musico').catch(() => [])]);
+  const [guardada, equipe] = await Promise.all([DB.copiaGuardada('acessos'), DB.usuarios.listarPorPapel('musico').catch(() => [])]);
   _estado.funcoes = new Map(equipe.map(u => [u.uid, u.instrumentos]));
+
+  // Mostra a última resposta guardada enquanto a nova não chega.
+  let mostrando = jaTinha;
+  if (!jaTinha && guardada) { desenhar(tela, { ...guardada, salvoEm: null }); mostrando = true; }
+
+  const r = await DB.comCopia('acessos', () => carregarAcessos(300));
+  if (vez !== _vez || Router.rotaAtual !== 'acessos') return;
+  if (mostrando && !r.error && !r.salvoEm && !tela.querySelector('#acessos-guardado')) {
+    // Só o conteúdo muda: filtro e busca ficam como a pessoa deixou.
+    _estado.dados = { membros: r.data?.membros ?? [], registro: r.data?.registro ?? [] };
+    atualizarTudo();
+    return;
+  }
+  // Não troca a tela debaixo de uma janela aberta ou de quem está digitando.
+  if (mostrando && (tela.querySelector('.modal-overlay') || tela.contains(document.activeElement) && document.activeElement.tagName === 'INPUT')) return;
+  desenhar(tela, r);
+}
+
+function desenhar(tela, r) {
 
   if (r.error) {
     const msg = /api_acessos|function|404|PGRST202/i.test(r.error.message ?? '') ? 'O banco de dados ainda não tem o registro de acessos ativado.'
@@ -452,11 +475,11 @@ async function renderizar() {
     : ehCoordenacao(meuPapel()) ? 'Você cadastra e gerencia quem está abaixo de você nesta igreja, inclusive o Diretor e o Associado. Para ver outra igreja, troque no alto da tela.'
     : 'Você cadastra e gerencia os instrumentistas, vocais e convidados da sua igreja. Para novos líderes ou mudanças de líder, abra um chamado na aba Suporte.';
 
-  tela.innerHTML = `
+  trocarConteudo(tela, `
     <div class="inner-page acessos-inner">
       ${htmlNavEquipe('acessos')}
       <p class="campo-dica acessos-regra">${regraCascata}</p>
-      ${r.salvoEm ? `<p class="campo-dica" role="status">Sem internet: mostrando o que foi guardado em ${new Date(r.salvoEm).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}. Para mudar contas e senhas é preciso conexão.</p>` : ''}
+      ${r.salvoEm ? `<p class="campo-dica" role="status" id="acessos-guardado">Sem internet: mostrando o que foi guardado em ${new Date(r.salvoEm).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}. Para mudar contas e senhas é preciso conexão.</p>` : ''}
 
       ${htmlFiltroIgreja()}
       <div id="acessos-resumo">${htmlResumo(membrosFiltrados())}</div>
@@ -475,7 +498,7 @@ async function renderizar() {
       </div>
 
       <div id="acessos-conteudo" role="tabpanel">${htmlConteudo()}</div>
-    </div>`;
+    </div>`);
 
   vincularEventos(tela);
 }

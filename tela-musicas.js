@@ -18,10 +18,11 @@
  *    `DB.musicas.sincronizarDeRemoto` e `DB.musicas.salvarRemoto`
  *    já existiam prontas em db.js, mas nunca eram chamadas por esta
  *    tela. Agora:
- *      - Ao abrir a tela, `sincronizarDeRemoto(path)` baixa o
- *        catálogo atual do Supabase e espelha no cache local, e
- *        `sincronizarPendentes(path)` reenvia qualquer música criada
- *        offline que ainda não tinha sido sincronizada.
+ *      - A tela abre na hora com o que está no aparelho. Por trás,
+ *        `enviarPendentes(path)` reenvia o que foi criado offline e
+ *        `sincronizarDeRemoto(path)` baixa o catálogo atual; a lista só
+ *        é redesenhada se algo mudou. Filtro e busca usam o catálogo que
+ *        já está na memória, sem passar pelo servidor.
  *      - Ao salvar, `salvarRemoto(musica, path)` grava direto no
  *        catálogo compartilhado; se não houver conexão, cai para
  *        gravação local com `pendenteSync: true` e sincroniza
@@ -51,6 +52,7 @@ import { supabase } from './db-supabase.js';
 import { esc } from './seguranca.js';
 import { linkMusica } from './links-musica.js';
 import { buscarLetras } from './busca-letra.js';
+import { comecarTela, trocarConteudo, desenharLista, semAcento } from './desenho.js';
 // analise-audio.js é opcional: se o arquivo não estiver publicado, o resto da tela funciona normalmente.
 let AnaliseAudio = null;
 const _carregarAnalise = import('./analise-audio.js')
@@ -99,8 +101,12 @@ const COLECOES = Object.freeze([
   'Outro',
 ]);
 
-/** Estado local da tela: filtro de coleção atualmente selecionado. */
-const _estado = { colecao: '' };
+/** Estado local da tela: filtro e busca em uso, e o catálogo já lido do aparelho. */
+const _estado = { colecao: '', termo: '', musicas: [], retrato: '' };
+
+/** Não baixa o catálogo de novo se ele acabou de ser conferido. */
+const INTERVALO_SYNC_MS = 60 * 1000;
+let _ultimoSync = { em: 0, path: '' };
 
 /* ═══════════════════════════════════════════════════════════════════
    ■ BUSCA EXTERNA VIA API PÚBLICA
@@ -770,22 +776,26 @@ function htmlFiltrosColecao() {
   `;
 }
 
-/**
- * Busca músicas por título (se houver termo) e aplica o filtro de
- * coleção atualmente selecionado em _estado.colecao.
- * @param {string} termo
- * @returns {Promise<Array>}
- */
-async function _buscarComFiltros(termo = '') {
-  let musicas = termo
-    ? await DB.musicas.buscarPorTitulo(termo)
-    : await DB.musicas.listarTodas();
+/** Só o que aparece na lista: se isto não mudou, não há por que redesenhar. */
+const _retratoDaLista = (musicas) => JSON.stringify(musicas.map(m =>
+  [m.id, m.titulo, m.autor, m.tom, m.colecao, m.tags, m.path, m.origemId, m.remotoId, m.pendenteSync, m.recusa]));
 
-  if (_estado.colecao) {
-    musicas = musicas.filter(m => (m.colecao || '') === _estado.colecao);
-  }
-  if (_estado.colecao === COLECAO_POR_ALBUM) musicas = _ordenarPorAlbum(musicas);
-  return musicas;
+/** Lê o catálogo do aparelho. @returns {Promise<boolean>} true = mudou algo que aparece na lista */
+async function _lerCatalogo() {
+  const musicas = await DB.musicas.listarTodas();
+  const retrato = _retratoDaLista(musicas);
+  const mudou   = retrato !== _estado.retrato;
+  _estado.musicas = musicas.map(m => ({ ...m, paraBusca: semAcento(m.titulo) }));
+  _estado.retrato = retrato;
+  return mudou;
+}
+
+/** Aplica a busca e o filtro de coleção ao catálogo que já está na memória. */
+function _filtradas() {
+  const termo = semAcento(_estado.termo);
+  const lista = _estado.musicas.filter(m =>
+    (!termo || m.paraBusca.includes(termo)) && (!_estado.colecao || (m.colecao || '') === _estado.colecao));
+  return _estado.colecao === COLECAO_POR_ALBUM ? _ordenarPorAlbum(lista) : lista;
 }
 
 /* ── CD Jovem por álbum ──────────────────────────────────────────────
@@ -807,7 +817,7 @@ function _ordenarPorAlbum(musicas) {
     const ka = _chaveAlbum(a), kb = _chaveAlbum(b);
     if (ka.ano !== kb.ano) return kb.ano - ka.ano;
     if (ka.ano && ka.faixa !== kb.faixa) return ka.faixa - kb.faixa;
-    return a.titulo.localeCompare(b.titulo, 'pt-BR', { numeric: true });
+    return 0;   // o catálogo já vem na ordem do título
   });
 }
 
@@ -822,36 +832,61 @@ async function renderizar() {
   const tela = document.getElementById(ID_TELA);
   if (!tela) return;
 
-  tela.innerHTML = `<div class="inner-page">
+  const path    = Auth.usuario?.path;
+  const jaTinha = comecarTela(tela, 'musicas', `<div class="inner-page">
     <div class="dash-skeleton" style="height:52px"></div>
     <div class="dash-skeleton" style="height:400px"></div>
-  </div>`;
+  </div>`);
 
-  const sessao = Auth.usuario;
+  if (!jaTinha) _estado.termo = '';
 
   try {
-    // Sincronização do catálogo compartilhado — melhor esforço.
-    // Sem internet volta na hora; com internet lenta espera pouco. Nos
-    // dois casos seguimos com o que está no aparelho, sem travar a tela:
-    // ficar offline é o modo normal deste app.
-    if (sessao?.path) {
-      await DB.esperarPouco(DB.enviarPendentes(sessao.path).then(() => DB.musicas.sincronizarDeRemoto(sessao.path)));
+    const mudou = await _lerCatalogo();
+    // Aparelho ainda sem catálogo: aí sim vale esperar um pouco pelo servidor.
+    if (!_estado.musicas.length && path) {
+      await DB.esperarPouco(_sincronizar(path));
+      await _lerCatalogo();
     }
+    if (!jaTinha) _desenhar(tela);
+    else if (mudou) _atualizarLista({ manter: true });
 
-    const totalGeral = (await DB.musicas.listarTodas()).length;
-    const musicas     = await _buscarComFiltros();
+    _sincronizar(path).then(ok => { if (ok) return _conferir(); })
+      .catch(e => console.warn('[TelaMusicas 7° Tom] Atualização por trás falhou:', e));
 
-    tela.innerHTML = `
+  } catch (erro) {
+    console.error('[TelaMusicas 7° Tom]', erro);
+    tela.innerHTML = `<div class="inner-page"><p class="dash-erro">${esc(erro.message)}</p></div>`;
+  }
+}
+
+/** Envia o que ficou pendente e baixa o catálogo, sem segurar a tela. @returns {Promise<boolean>} baixou? */
+async function _sincronizar(path) {
+  if (!path || (_ultimoSync.path === path && Date.now() - _ultimoSync.em < INTERVALO_SYNC_MS)) return false;
+  _ultimoSync = { em: Date.now(), path };
+  await DB.enviarPendentes(path);
+  const ok = !!(await DB.musicas.sincronizarDeRemoto(path));
+  if (!ok) _ultimoSync.em = 0;   // sem internet: tenta de novo na próxima vez
+  return ok;
+}
+
+/** Chegaram dados do servidor: mexe na lista só se ela mudou, e sem tirar a pessoa do lugar. */
+async function _conferir() {
+  if (Router.rotaAtual !== 'musicas') return;   // ao voltar, renderizar() lê de novo
+  if (await _lerCatalogo()) _atualizarLista({ manter: true });
+}
+
+function _desenhar(tela) {
+  trocarConteudo(tela, `
       <div class="inner-page musicas-inner">
         <h1 class="dash-secao-titulo">Músicas
-          <span class="escala-secao-contagem">${totalGeral}</span>
+          <span class="escala-secao-contagem" id="musicas-total"></span>
         </h1>
 
         <div class="musicas-barra">
           <div class="campo-input-wrapper musicas-busca-wrapper">
             <span class="campo-icone campo-icone-esquerda">${IC.busca}</span>
             <input id="input-busca-musica" class="campo-input campo-input-com-icone"
-              type="search" placeholder="Buscar por título…"
+              type="search" placeholder="Buscar por título…" value="${esc(_estado.termo)}"
               autocomplete="off" aria-label="Buscar músicas" />
           </div>
           <button class="btn-acao-pequeno" id="btn-nova-musica" type="button"
@@ -862,112 +897,105 @@ async function renderizar() {
 
         ${htmlFiltrosColecao()}
 
-        <div id="musicas-resultado">
-          ${_htmlLista(musicas)}
-        </div>
+        <div id="musicas-resultado"></div>
       </div>
-    `;
-
-    _vincularEventos(tela, musicas);
-
-  } catch (erro) {
-    console.error('[TelaMusicas 7° Tom]', erro);
-    tela.innerHTML = `<div class="inner-page"><p class="dash-erro">${esc(erro.message)}</p></div>`;
-  }
+    `);
+  _vincularEventos(tela);
+  _atualizarLista();
 }
 
-function _htmlLista(musicas) {
+/** @param {{ manter?: boolean }} [opcoes]  true = mesma lista com dados novos: não volta ao começo */
+function _atualizarLista({ manter = false } = {}) {
+  const el = document.getElementById('musicas-resultado');
+  if (!el) return;
+  document.getElementById('musicas-total').textContent = _estado.musicas.length;
+
+  const musicas = _filtradas();
   if (!musicas.length) {
-    return _estado.colecao
-      ? `<p class="escala-vazio">Nenhuma música encontrada em "${esc(_estado.colecao)}".</p>`
-      : `<p class="escala-vazio">Nenhuma música cadastrada ainda. Adicione a primeira!</p>`;
+    desenharLista(el, [], htmlCardMusica);
+    el.innerHTML = `<p class="escala-vazio">${
+      _estado.termo    ? `Nenhuma música com "${esc(_estado.termo)}"${_estado.colecao ? ` em ${esc(_estado.colecao)}` : ''}.`
+      : _estado.colecao ? `Nenhuma música encontrada em "${esc(_estado.colecao)}".`
+      : 'Nenhuma música cadastrada ainda. Adicione a primeira!'}</p>`;
+    return;
   }
+
+  let grupos;
   if (_estado.colecao === COLECAO_POR_ALBUM) {
     // Agrupa em blocos por álbum, mantendo a ordem já calculada.
-    const grupos = [];
+    grupos = [];
     musicas.forEach(m => {
       const nome = _nomeAlbum(m);
-      if (!grupos.length || grupos[grupos.length - 1].nome !== nome) grupos.push({ nome, itens: [] });
-      grupos[grupos.length - 1].itens.push(m);
+      if (grupos.at(-1)?.nome !== nome) grupos.push({ nome, itens: [] });
+      grupos.at(-1).itens.push(m);
     });
-    return grupos.map(g => `
-      <h2 class="musicas-album-titulo">${esc(g.nome)}
-        <span class="escala-secao-contagem">${g.itens.length}</span></h2>
-      <ul class="musicas-lista" role="list" aria-label="${esc(g.nome)}">
-        ${g.itens.map(m => htmlCardMusica(m)).join('')}
-      </ul>`).join('');
+    grupos = grupos.map(({ nome, itens }) => ({
+      antes: `<h2 class="musicas-album-titulo">${esc(nome)}
+        <span class="escala-secao-contagem">${itens.length}</span></h2>`,
+      abre: `<ul class="musicas-lista" role="list" aria-label="${esc(nome)}">`,
+      itens,
+    }));
+  } else {
+    grupos = [{ abre: '<ul class="musicas-lista" role="list" aria-label="Lista de músicas">', itens: musicas }];
   }
-  return `<ul class="musicas-lista" role="list" aria-label="Lista de músicas">
-    ${musicas.map(m => htmlCardMusica(m)).join('')}
-  </ul>`;
+
+  const tela    = document.getElementById(ID_TELA);
+  const rolagem = tela.scrollTop;
+  desenharLista(el, grupos, htmlCardMusica, { manter });
+  if (manter) tela.scrollTop = rolagem;
 }
 
-async function _atualizarLista(termo = '') {
-  const musicas = await _buscarComFiltros(termo);
-  const el = document.getElementById('musicas-resultado');
-  if (el) {
-    el.innerHTML = _htmlLista(musicas);
-    _vincularListaEventos(el);
-  }
+/** Depois de salvar ou excluir: lê de novo o aparelho e mantém filtro, busca e lugar na lista. */
+async function _recarregarLista() {
+  await _lerCatalogo();
+  _atualizarLista({ manter: true });
 }
 
 /* ═══════════════════════════════════════════════════════════════════
    ■ LISTENERS
 ═══════════════════════════════════════════════════════════════════ */
-function _vincularEventos(tela, musicas) {
+function _vincularEventos(tela) {
   let timer;
-  tela.querySelector('#input-busca-musica')?.addEventListener('input', ev => {
+  tela.querySelector('#input-busca-musica').addEventListener('input', ev => {
     clearTimeout(timer);
-    timer = setTimeout(() => _atualizarLista(ev.target.value.trim()), 260);
+    timer = setTimeout(() => { _estado.termo = ev.target.value.trim(); _atualizarLista(); }, 120);
   });
 
-  tela.querySelector('#btn-nova-musica')?.addEventListener('click', () => {
+  tela.querySelector('#btn-nova-musica').addEventListener('click', () => {
     _abrirModal(tela, null);
   });
 
-  // Filtro por coleção — re-renderiza a tela inteira para manter o
-  // estado ativo do botão sincronizado (mesmo padrão de tela-escalas.js)
+  // Filtro por coleção: só a lista muda; o resto da tela fica onde está.
   tela.querySelectorAll('.filtro-btn').forEach(btn => {
     btn.addEventListener('click', () => {
       _estado.colecao = btn.dataset.colecao;
-      renderizar();
+      tela.querySelectorAll('.filtro-btn').forEach(b => {
+        b.classList.toggle('filtro-btn-ativo', b === btn);
+        b.setAttribute('aria-pressed', String(b === btn));
+      });
+      _atualizarLista();
     });
   });
 
-  _vincularListaEventos(tela.querySelector('#musicas-resultado'));
-}
+  // Um ouvinte só para a lista inteira: os cartões entram aos poucos, conforme a rolagem.
+  tela.querySelector('#musicas-resultado').addEventListener('click', async ev => {
+    const btn = ev.target.closest('button[data-id]');
+    if (!btn) return;
+    if (btn.matches('.btn-ver-cifra')) { Router.navegar('cifra', { id: btn.dataset.id }); return; }
 
-function _vincularListaEventos(container) {
-  if (!container) return;
-
-  container.querySelectorAll('.btn-ver-cifra').forEach(btn => {
-    btn.addEventListener('click', () => {
-      Router.navegar('cifra', { id: btn.dataset.id });
-    });
-  });
-
-  container.querySelectorAll('.btn-editar-musica').forEach(btn => {
-    btn.addEventListener('click', async () => {
-      const musica = await DB.musicas.buscarPorId(Number(btn.dataset.id));
-      if (musica) _abrirModal(document.getElementById(ID_TELA), musica);
-    });
-  });
-
-  container.querySelectorAll('.btn-excluir-musica').forEach(btn => {
-    btn.addEventListener('click', async () => {
-      const musica = await DB.musicas.buscarPorId(Number(btn.dataset.id));
-      if (musica) _abrirModalExcluirMusica(document.getElementById(ID_TELA), musica);
-    });
-  });
-
-  // Duas pessoas mudaram a mesma música: fica com a versão da equipe.
-  container.querySelectorAll('.btn-usar-equipe').forEach(btn => {
-    btn.addEventListener('click', async () => {
+    // Duas pessoas mudaram a mesma música: fica com a versão da equipe.
+    if (btn.matches('.btn-usar-equipe')) {
       btn.disabled = true;
       const ok = await DB.musicas.descartarMinha(Number(btn.dataset.id), Auth.usuario?.path);
       window.__7tomToast?.exibir(ok ? 'Agora vale a versão da equipe.' : 'Sem internet. Para trazer a versão da equipe é preciso conexão.', ok ? 'sucesso' : 'aviso');
-      if (ok) _atualizarLista(document.getElementById('input-busca-musica')?.value.trim() ?? ''); else btn.disabled = false;
-    });
+      if (ok) _recarregarLista(); else btn.disabled = false;
+      return;
+    }
+
+    const musica = await DB.musicas.buscarPorId(Number(btn.dataset.id));
+    if (!musica) return;
+    if (btn.matches('.btn-editar-musica'))  _abrirModal(tela, musica);
+    if (btn.matches('.btn-excluir-musica')) _abrirModalExcluirMusica(tela, musica);
   });
 }
 
@@ -1030,7 +1058,7 @@ function _abrirModalExcluirMusica(tela, musica) {
     );
     // A música do catálogo volta do servidor no lugar da versão excluída.
     if (resultado.ok && musica.origemId) await DB.musicas.sincronizarDeRemoto(Auth.usuario?.path);
-    _atualizarLista();
+    _recarregarLista();
   });
 }
 
@@ -1235,7 +1263,7 @@ function _abrirModal(tela, musica) {
 
       setTimeout(() => {
         fechar();
-        _atualizarLista();
+        _recarregarLista();
       }, 700);
 
     } catch (e) {
@@ -1255,8 +1283,9 @@ function _abrirModal(tela, musica) {
 function init() {
   garantirTelaNoDom();
   document.addEventListener('7tom:rota-entrada', ev => {
-    if (ev.detail.rota === 'musicas') renderizar();
+    if (ev.detail.rota === 'musicas') ev.detail.esperar?.(renderizar());
   });
+  document.addEventListener('7tom:dados-atualizados', () => _conferir().catch(() => {}));
 }
 
 export const TelaMusicas = { init, renderizar };

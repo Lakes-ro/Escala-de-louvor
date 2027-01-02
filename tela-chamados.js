@@ -23,6 +23,7 @@
 
 import { nomeIgreja as formatarPath } from './igreja.js';
 import { Auth }   from './auth.js';
+import { comecarTela, trocarConteudo } from './desenho.js';
 import { Router } from './router.js';
 import { htmlNavEquipe, vincularNavEquipe } from './tela-acessos.js';
 import { DB } from './db.js';
@@ -156,10 +157,17 @@ function atualizarLista() {
 /* ═══════════════════════════════════════════════════════════════════
    ■ RENDERIZAÇÃO
 ═══════════════════════════════════════════════════════════════════ */
-async function carregar() {
-  const r = await DB.chamados.listar(ehRoot() ? 'Suporte' : Auth.usuario?.nome ?? '');
+let _mudancas = 0;   // respostas e chamados enviados daqui: uma lista pedida antes deles já nasceu velha
+
+/** @returns {Promise<boolean>} false = não há cópia guardada (só com soGuardados) */
+async function carregar(opcoes) {
+  const antes = _mudancas;
+  const r = await DB.chamados.listar(ehRoot() ? 'Suporte' : Auth.usuario?.nome ?? '', opcoes);
+  if (!r) return false;
+  if (antes !== _mudancas) return carregar(opcoes);
   if (r.error) throw new Error(erroDe(r) || 'Não foi possível carregar os chamados.');
   _estado.chamados = Array.isArray(r.data) ? r.data : [];
+  return true;
 }
 
 async function renderizar() {
@@ -167,30 +175,60 @@ async function renderizar() {
   if (!tela) return;
   if (!Auth.podeGerenciar()) { Router.navegar('dashboard', {}, true); return; }
 
-  tela.innerHTML = `<div class="inner-page">
+  const jaTinha = comecarTela(tela, 'suporte', `<div class="inner-page">
     <div class="dash-skeleton" style="height:52px"></div>
     <div class="dash-skeleton" style="height:240px"></div>
-  </div>`;
+  </div>`);
 
+  // Veio do painel de gestão tocando num chamado: já abre a conversa. Quando as
+  // mensagens novas chegam, ela é refeita, a não ser que a pessoa tenha começado a escrever.
+  const pedido = Number(Router.parametros.id) || 0;
+  let visto = '';
+  const abrirPedido = () => {
+    const c = pedido && _estado.chamados.find(x => x.id === pedido);
+    if (!c || JSON.stringify(c) === visto) return;
+    const aberta = tela.querySelector('.modal-overlay');
+    if (visto && (aberta?.id !== 'modal-chamado' || aberta.querySelector('#mc-texto')?.value)) return;
+    visto = JSON.stringify(c);
+    abrirModalChamado(tela, pedido);
+  };
+
+  // Mostra a última resposta guardada enquanto a nova não chega.
+  let mostrando = false;
   try {
-    await carregar();
-  } catch (e) {
+    if (await carregar({ soGuardados: true })) {
+      if (jaTinha) atualizarLista(); else desenhar(tela);
+      mostrando = true;
+      abrirPedido();
+    }
+  } catch { /* sem cópia: espera o servidor */ }
+
+  let falha = null;
+  try { await carregar(); } catch (e) { falha = e; }
+  if (Router.rotaAtual !== 'suporte') return;
+  if (!falha && mostrando) { atualizarLista(); abrirPedido(); return; }
+  if (falha) {
+    if (mostrando) { window.__7tomToast?.exibir(falha.message, 'aviso'); abrirPedido(); return; }
     tela.innerHTML = `<div class="inner-page">
       ${htmlNavEquipe('suporte')}
-      <p class="dash-erro">${esc(e.message)}</p>
+      <p class="dash-erro">${esc(falha.message)}</p>
       <button class="btn-secundario" type="button" id="btn-chamados-tentar">Tentar de novo</button>
     </div>`;
     vincularNavEquipe(tela);
     tela.querySelector('#btn-chamados-tentar')?.addEventListener('click', renderizar);
     return;
   }
+  desenhar(tela);
+  abrirPedido();
+}
 
+function desenhar(tela) {
   const pend = _estado.chamados.filter(c => c.status !== 'resolvido').length;
   const intro = ehRoot()
     ? 'Chamados enviados pelos líderes de todas as igrejas. Responda, acompanhe e marque como resolvido.'
     : 'Precisa de uma conta nova, mudar o papel de um líder, relatar um problema ou tirar uma dúvida? Abra um chamado para o suporte.';
 
-  tela.innerHTML = `
+  trocarConteudo(tela, `
     <div class="inner-page chamados-inner">
       ${htmlNavEquipe('suporte')}
       <p class="campo-dica acessos-regra">${intro}</p>
@@ -203,7 +241,7 @@ async function renderizar() {
         ${ehRoot() ? '' : '<button class="btn-primario" type="button" id="btn-abrir-chamado">Abrir chamado</button>'}
       </div>
       <div id="chamados-lista">${htmlLista()}</div>
-    </div>`;
+    </div>`);
 
   vincularNavEquipe(tela);
   atualizarLista();
@@ -217,10 +255,6 @@ async function renderizar() {
     const item = ev.target.closest('[data-chamado]');
     if (item) abrirModalChamado(tela, Number(item.dataset.chamado));
   });
-
-  // Veio do painel de gestão tocando num chamado: já abre a conversa.
-  const { id } = Router.parametros;
-  if (id) abrirModalChamado(tela, Number(id));
 }
 
 /* ═══════════════════════════════════════════════════════════════════
@@ -281,6 +315,7 @@ function abrirModalNovo(tela) {
     const msg = erroDe(r);
     if (msg) { erro.textContent = msg; erro.hidden = false; btn.disabled = false; btn.textContent = 'Enviar chamado'; return; }
 
+    _mudancas++;
     fechar();
     window.__7tomToast?.exibir(r.ok ? `Chamado #${r.data?.id ?? ''} enviado ao suporte.` : 'Chamado guardado. Será enviado quando a internet voltar.', r.ok ? 'sucesso' : 'aviso');
     _estado.filtro = 'pendentes';
@@ -386,6 +421,7 @@ function abrirModalChamado(tela, id) {
       if (msg) { erro.textContent = msg; erro.hidden = false; return false; }
       const idx = _estado.chamados.findIndex(x => x.id === ch.id);
       let novo = r.data ?? null;
+      _mudancas++;
       if (!novo) {   // ficou na fila: a lista do aparelho já inclui o que foi escrito agora
         await carregar().catch(() => { /* fica como está */ });
         novo = _estado.chamados.find(x => x.id === ch.id) ?? null;

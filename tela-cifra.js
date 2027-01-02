@@ -26,6 +26,7 @@ import { Router } from './router.js';
 import { DB }     from './db.js';
 import { Cifras } from './cifras.js';
 import { esc, urlSegura } from './seguranca.js';
+import { comecarTela } from './desenho.js';
 import { EH_IOS } from './aparelho.js';
 import { htmlLinksMusica, prepararLinks } from './links-musica.js';
 import { usoDasMusicas, textoUso } from './uso-musica.js';
@@ -390,12 +391,12 @@ async function renderizar(params = {}) {
 
   const musicaId = params.id ? Number(params.id) : null;
 
-  tela.innerHTML = `
+  comecarTela(tela, `cifra:${musicaId}:${params.tom ?? ''}`, `
     <div class="inner-page">
       <div class="dash-skeleton" style="height:56px"></div>
       <div class="dash-skeleton" style="height:80px"></div>
       <div class="dash-skeleton" style="height:400px"></div>
-    </div>`;
+    </div>`);
 
   // Ativa wake lock para não apagar tela durante a leitura
   ativarWakeLock();
