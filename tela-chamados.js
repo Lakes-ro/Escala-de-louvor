@@ -25,7 +25,7 @@ import { Auth }   from './auth.js';
 import { Router } from './router.js';
 import { htmlNavEquipe, vincularNavEquipe } from './tela-acessos.js';
 import { listarChamados, abrirChamado, responderChamado, mudarStatusChamado } from './db-supabase.js';
-import { NOME_MUSICO } from './funcoes.js';
+import { NOME_MUSICO, nomeMusico } from './funcoes.js';
 
 const ID_TELA = 'tela-chamados';
 
@@ -308,7 +308,7 @@ function htmlFicha(c) {
   const n = (v, um, varios) => `${v} ${v === 1 ? um : varios}`;
   const linhas = [
     ['Nome', esc(f.nome)],
-    ['Papel', papel(f.papel) + (f.outroPapel ? ` (também tem conta de ${papel(f.outroPapel)})` : '') + (f.ativo ? '' : ' · conta desativada')],
+    ['Papel', (f.papel === 'musico' ? nomeMusico(f.instrumentos) : papel(f.papel)) + (f.outroPapel ? ` (também tem conta de ${papel(f.outroPapel)})` : '') + (f.ativo ? '' : ' · conta desativada')],
     ['Igreja', esc(formatarPath(f.igreja))],
     ['CPF', esc(f.cpfMascarado)],
     ['Toca ou canta', f.instrumentos.length ? esc(f.instrumentos.join(', ')) : 'Nada informado no cadastro'],

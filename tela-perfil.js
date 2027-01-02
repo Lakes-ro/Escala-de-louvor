@@ -21,7 +21,7 @@ import { DB }       from './db.js';
 import { Agenda }   from './agenda.js';
 import { esc } from './seguranca.js';
 import { abrirCopiaSeguranca } from './copia-seguranca.js';
-import { NOME_MUSICO, htmlCamposFuncoes, lerFuncoes } from './funcoes.js';
+import { NOME_MUSICO, nomeMusico, htmlCamposFuncoes, lerFuncoes } from './funcoes.js';
 
 const ID_TELA = 'tela-perfil';
 
@@ -80,7 +80,8 @@ function formatarCPF(cpf = '') {
    ■ CONSTRUTORES HTML
 ═══════════════════════════════════════════════════════════════════ */
 function htmlCabecalhoPerfil(usuario) {
-  const papel = NOME_PAPEL[usuario.funcao_id ?? usuario.papel] ?? usuario.funcao_id ?? usuario.papel ?? '';
+  const papel = (usuario.funcao_id ?? usuario.papel) === 'musico' ? nomeMusico(usuario.instrumentos)
+    : NOME_PAPEL[usuario.funcao_id ?? usuario.papel] ?? usuario.funcao_id ?? usuario.papel ?? '';
   const instrs = (usuario.instrumentos ?? []).join(' · ') || 'Nenhum cadastrado';
   const ehRoot = usuario.funcao_id === 'root' || usuario.papel === 'root';
 

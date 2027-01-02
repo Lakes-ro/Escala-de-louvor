@@ -25,7 +25,7 @@ import { Router } from './router.js';
 import { Agenda } from './agenda.js';
 import { DB }     from './db.js';
 import { esc } from './seguranca.js';
-import { NOME_MUSICO } from './funcoes.js';
+import { NOME_MUSICO, nomeMusico } from './funcoes.js';
 
 
 /* ═══════════════════════════════════════════════════════════════════
@@ -136,7 +136,7 @@ function garantirTelaNoDom() {
 function htmlSaudacao(usuario) {
   const saudacao = saudacaoHoraria();
   const nome     = primeiroNome(usuario.nome);
-  const papel    = SAUDACAO_PAPEL[usuario.papel] ?? usuario.papel;
+  const papel    = usuario.papel === 'musico' ? nomeMusico(usuario.instrumentos) : SAUDACAO_PAPEL[usuario.papel] ?? usuario.papel;
 
   return `
     <div class="dash-saudacao">
