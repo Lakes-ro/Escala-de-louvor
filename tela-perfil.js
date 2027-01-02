@@ -10,6 +10,7 @@
  *    • Edição de nome e instrumentos (o papel só o gestor altera)
  *    • Botão "Sair" com confirmação (encerra sessão e volta ao login)
  *    • Trocar senha (pede a senha atual)
+ *    • Instalar o app (só no celular, enquanto aberto pelo navegador)
  * ═══════════════════════════════════════════════════════════════════
  */
 
@@ -21,6 +22,7 @@ import { DB }       from './db.js';
 import { Agenda }   from './agenda.js';
 import { esc } from './seguranca.js';
 import { comecarTela, trocarConteudo } from './desenho.js';
+import { podeInstalar, instalarApp } from './aparelho.js';
 import { abrirCopiaSeguranca } from './copia-seguranca.js';
 import { NOME_PAPEL, ehCoordenacao } from './papeis.js';
 import { nomeMusico, htmlCamposFuncoes, lerFuncoes } from './funcoes.js';
@@ -29,6 +31,7 @@ const ID_TELA = 'tela-perfil';
 
 const IC = Object.freeze({
   cadeado:   `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>`,
+  celular:   `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2"/><line x1="11" y1="18" x2="13" y2="18"/></svg>`,
   baixar:    `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`,
   usuario:   `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>`,
   editar:    `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>`,
@@ -128,6 +131,17 @@ function htmlAcoesRapidas(ehRoot) {
         </span>
         ${IC.seta}
       </button>
+
+      ${podeInstalar() ? `
+      <button class="perfil-acao-btn" id="btn-instalar-app" type="button"
+        aria-label="Instalar o app no celular">
+        <span class="perfil-acao-icone">${IC.celular}</span>
+        <span class="perfil-acao-texto">
+          <strong>Instalar o app</strong>
+          <span>Abre pelo ícone, em tela cheia</span>
+        </span>
+        ${IC.seta}
+      </button>` : ''}
 
       ${ehRoot ? `
       <button class="perfil-acao-btn" id="btn-copia-seguranca" type="button"
@@ -428,6 +442,8 @@ function _vincularEventos(tela, usuario) {
   tela.querySelector('#btn-trocar-senha')?.addEventListener('click', () => {
     _abrirModalSenha(tela);
   });
+
+  tela.querySelector('#btn-instalar-app')?.addEventListener('click', instalarApp);
 
   // Cópia de segurança (só administrador)
   tela.querySelector('#btn-copia-seguranca')?.addEventListener('click', () => {
