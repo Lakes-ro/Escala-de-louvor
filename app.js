@@ -15,7 +15,7 @@ import { Agenda }        from './agenda.js';
 import { Aparelho, ehCampoDeTexto } from './aparelho.js';
 import { redeOk, tentarRedeDeNovo } from './db-supabase.js';
 import { init as iniciarIgrejaAtiva } from './igreja-ativa.js';
-import { cuidaDeIgrejas } from './papeis.js';
+import { cuidaDeIgrejas, ehCoordenacao } from './papeis.js';
 import { OlhoSenha }     from './olho-senha.js';
 import { AchouMusica }   from './achou-musica.js';
 import { EM_DEMO, CPF_GENERICO_DEMO, entrarNaDemo } from './demo-modo.js';
@@ -300,11 +300,11 @@ const ModuloNavBar = (() => {
       btn.addEventListener('click', () => Router.navegar(btn.dataset.navRota));
     });
     document.addEventListener('7tom:rota-entrada', ev => {
-      // O administrador não é escalado: no lugar de Escalas e Eventos ele tem Chamados e Equipe.
-      const adm  = Auth.ehAdministrador();
-      const rota = adm && ['acessos', 'igrejas'].includes(ev.detail.rota) ? 'equipe' : ev.detail.rota;
+      // Quem gerencia o sistema ou a região tem Equipe no menu; o administrador, também Chamados no lugar de Escalas.
+      const quem = Auth.ehAdministrador() ? 'administrador' : ehCoordenacao(Auth.usuario?.papel) ? 'coordenacao' : 'equipe';
+      const rota = quem !== 'equipe' && ['acessos', 'igrejas'].includes(ev.detail.rota) ? 'equipe' : ev.detail.rota;
       document.querySelectorAll('[data-nav-para]').forEach(btn => {
-        btn.hidden = (btn.dataset.navPara === 'administrador') !== adm;
+        btn.hidden = !btn.dataset.navPara.split(' ').includes(quem);
       });
       document.querySelectorAll('[data-nav-rota]').forEach(btn => {
         const ativo = btn.dataset.navRota === rota;

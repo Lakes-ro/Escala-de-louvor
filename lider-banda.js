@@ -13,7 +13,7 @@
 import { DB } from './db.js';
 import { Agenda } from './agenda.js';
 import { esc } from './seguranca.js';
-import { ehCoordenacao } from './papeis.js';
+import { podeSerEscalado } from './papeis.js';
 
 /**
  * Opções do campo "Líder da banda": quem está na escala, depois quem já
@@ -29,7 +29,7 @@ export async function htmlOpcoesLider({ tipoCulto, dataISO, alocacoes = [] }) {
   const jaLiderou  = new Set(todas);
   const atual      = alocacoes.find(a => a.lider && !a.liderHerdado)?.cpf ?? '';
   const pessoas    = usuarios
-    .filter(u => u.cpf === atual || (u.ativo !== false && u.escalavel !== false && u.papel !== 'root' && !ehCoordenacao(u.papel)))
+    .filter(u => u.cpf === atual || podeSerEscalado(u))
     .sort((a, b) => (a.nome ?? '').localeCompare(b.nome ?? '', 'pt-BR'));
   const grupos = [
     ['Na escala',    pessoas.filter(u => naEscala.has(u.cpf))],

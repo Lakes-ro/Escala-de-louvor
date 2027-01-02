@@ -26,6 +26,7 @@ import { htmlFolhaEscala } from './impressao-escala.js';
 import { EH_IOS } from './aparelho.js';
 import { oQueFaco, prepararLinks, htmlLinksMusica, htmlDicaLinks } from './links-musica.js';
 import { htmlOpcoesFuncoes } from './funcoes.js';
+import { podeSerEscalado } from './papeis.js';
 import { htmlOpcoesLider, definirLider } from './lider-banda.js';
 import { usoDasMusicas, textoUso } from './uso-musica.js';
 
@@ -700,7 +701,7 @@ async function _membrosDisponiveis(escalaId) {
   // Quem tem conta de gestão e conta de músico no mesmo CPF só aparece pela
   // conta de músico (o servidor também redireciona, por segurança).
   return usuarios
-    .filter(u => !jaEstao.has(u.cpf) && u.escalavel !== false && u.ativo !== false)
+    .filter(u => !jaEstao.has(u.cpf) && podeSerEscalado(u))
     .map(u => ({ ...u, indisponivel: indisp.has(u.cpf), motivoIndisponivel: indisp.get(u.cpf) ?? '' }))
     // Quem pode tocar aparece primeiro; quem marcou que não pode vai para o fim.
     .sort((a, b) => Number(a.indisponivel) - Number(b.indisponivel) || (a.nome ?? '').localeCompare(b.nome ?? ''));

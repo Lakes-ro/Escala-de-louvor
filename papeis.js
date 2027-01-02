@@ -46,6 +46,9 @@ export const ehCoordenacao = (papel) => papel === 'departamental' || papel === '
 /** Quem vê e cuida da lista de igrejas. */
 export const cuidaDeIgrejas = (papel) => papel === 'root' || ehCoordenacao(papel);
 
+/** Pode entrar em uma escala da igreja aberta? Quem coordena, só se também toca ou canta nela (Perfil). */
+export const podeSerEscalado = (u) => u.ativo !== false && u.escalavel !== false && u.papel !== 'root' && (!ehCoordenacao(u.papel) || !!u.toca);
+
 export const ordemPapel = (papel) => (NIVEL[papel] ?? 9) + (papel === 'associado' ? 0.5 : 0);
 
 /** Quem tem o papel `meu` pode cadastrar e alterar quem tem o papel `dele`? */

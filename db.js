@@ -88,7 +88,7 @@
 import { supabase, listarIndisponiveis, definirIndisponibilidade, definirTomEscala, listarAlteracoesBanda,
          obterAgendaIgreja, salvarAgendaIgreja, listarChamados, abrirChamado, responderChamado, mudarStatusChamado,
          resolverFalhas, carregarAcessos, carregarPainelGestao, carregarPainelLinks, obterLinksMusica, avisarMusicaNaoAchada,
-         carregarIgrejas, salvarIgreja, confirmarIgreja, removerIgreja,
+         carregarPainelRegiao, carregarIgrejas, salvarIgreja, confirmarIgreja, removerIgreja,
          faltouRede, lerDeNovo, temSessaoRemota, escolherIgreja, tentarRedeDeNovo } from './db-supabase.js';
 import { mudou, juntarCampos, CAMPOS_ESCALA, CAMPOS_MUSICA } from './juntar.js';
 import { EM_DEMO, NOME_BANCO_DEMO } from './demo-modo.js';
@@ -640,6 +640,7 @@ const usuarios = {
             cpfMascarado:          remoto.cpf_mascarado ?? null,
             escalavel:             remoto.escalavel !== false,
             alcance:               remoto.alcance ?? null,
+            toca:                  !!remoto.toca,
             atualizadoEm:          new Date().toISOString(),
           });
         };
@@ -2169,6 +2170,7 @@ async function guardarCopias({ administrador, cuidaDeIgrejas }) {
   const buscas = { acessos: () => carregarAcessos(300), chamados: listarChamados };
   if (administrador) Object.assign(buscas, { gestao: carregarPainelGestao, links: carregarPainelLinks });
   if (cuidaDeIgrejas) buscas.igrejas = carregarIgrejas;
+  if (cuidaDeIgrejas && !administrador) buscas.regiao = carregarPainelRegiao;
   await Promise.all(Object.entries(buscas).map(async ([nome, buscar]) => {
     const guardada = await copiaGuardada(nome);
     if (guardada && Date.now() - Date.parse(guardada.salvoEm) < 60 * 60 * 1000) return;

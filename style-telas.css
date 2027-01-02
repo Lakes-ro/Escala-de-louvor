@@ -1442,6 +1442,9 @@ body:has(.nav-inferior:not([hidden])) .area-toast {
 }
 .gestao-ferramenta span { font-size: var(--texto-xs); color: var(--cor-texto-secundario); }
 
+.regiao-culto { display: flex; align-items: center; justify-content: space-between; gap: var(--esp-3); font-size: var(--texto-sm); color: var(--cor-texto-secundario); }
+.regiao-acoes { margin-top: var(--esp-1); }
+
 @media (min-width: 900px) {
   .gestao.inner-page { max-width: 1080px; }
   .gestao-resumo, .gestao-ferramentas { grid-template-columns: repeat(4, minmax(0, 1fr)); }

@@ -24,6 +24,8 @@ import { comecarTela, trocarConteudo } from './desenho.js';
 import { abrirCopiaSeguranca } from './copia-seguranca.js';
 import { NOME_PAPEL, ehCoordenacao } from './papeis.js';
 import { nomeMusico, htmlCamposFuncoes, lerFuncoes } from './funcoes.js';
+import { nomeIgreja } from './igreja.js';
+import { definirOndeToco, faltouRede } from './db-supabase.js';
 
 const ID_TELA = 'tela-perfil';
 
@@ -106,7 +108,7 @@ function htmlCabecalhoPerfil(usuario) {
   `;
 }
 
-function htmlAcoesRapidas(ehRoot) {
+function htmlAcoesRapidas(ehRoot, coordena) {
   return `
     <div class="perfil-acoes">
       <button class="perfil-acao-btn" id="btn-editar-perfil" type="button"
@@ -114,7 +116,7 @@ function htmlAcoesRapidas(ehRoot) {
         <span class="perfil-acao-icone">${IC.editar}</span>
         <span class="perfil-acao-texto">
           <strong>Editar perfil</strong>
-          <span>${ehRoot ? 'Alterar nome' : 'Alterar nome, instrumentos e vozes'}</span>
+          <span>${ehRoot || coordena ? 'Alterar nome' : 'Alterar nome, instrumentos e vozes'}</span>
         </span>
         ${IC.seta}
       </button>
@@ -277,6 +279,83 @@ function _vincularIndisponibilidade(tela, cpf) {
   });
 }
 
+/* ═══════════════════════════════════════════════════════════════════
+   ■ COORDENAÇÃO QUE TAMBÉM TOCA OU CANTA
+   O painel dela é de gestor; aqui ela diz em qual igreja também é da
+   equipe. Aí pode ser escalada lá e ganha "Minhas escalas" no início.
+═══════════════════════════════════════════════════════════════════ */
+function htmlTambemToco(usuario) {
+  const onde = Auth.usuario.tocaEm;
+  const funcoes = (usuario.instrumentos ?? []).join(' · ');
+  return `
+    <section class="escala-secao" aria-labelledby="titulo-tambem-toco">
+      <h2 id="titulo-tambem-toco" class="escala-secao-titulo">Também toco ou canto</h2>
+      <p class="campo-dica">${onde
+        ? `Você faz parte da equipe de <strong>${esc(nomeIgreja(onde))}</strong>${funcoes ? ` (${esc(funcoes)})` : ''} e pode entrar nas escalas de lá.`
+        : 'Hoje sua conta é só de gestão. Se você também toca ou canta, diga em qual igreja para poder entrar nas escalas.'}</p>
+      <button type="button" class="btn-acao-pequeno" id="btn-tambem-toco">${onde ? 'Alterar' : 'Também toco ou canto'}</button>
+    </section>`;
+}
+
+function _abrirOndeToco(usuario) {
+  document.getElementById('modal-onde-toco')?.remove();
+  const onde = Auth.usuario.tocaEm ?? '';
+  const igrejas = [...new Set([...(Auth.usuario.igrejas ?? []), onde])].filter(p => /__/.test(p))
+    .map(path => ({ path, nome: nomeIgreja(path) })).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+  const sugerida = onde || Auth.usuario.path;
+  document.body.insertAdjacentHTML('beforeend', `
+    <div class="modal-overlay" id="modal-onde-toco" role="dialog" aria-modal="true" aria-labelledby="mot-titulo">
+      <div class="modal-caixa">
+        <div class="modal-cabecalho">
+          <h2 id="mot-titulo">Também toco ou canto</h2>
+          <button class="btn-icone" type="button" data-fechar aria-label="Fechar">${IC.fechar}</button>
+        </div>
+        <form id="mot-form" novalidate>
+          <div class="campo-grupo">
+            <label class="campo-label" for="mot-igreja">Em qual igreja *</label>
+            <select id="mot-igreja" class="cifra-tom-select acessos-igreja">
+              ${igrejas.map(i => `<option value="${esc(i.path)}" ${i.path === sugerida ? 'selected' : ''}>${esc(i.nome)}</option>`).join('')}
+            </select>
+          </div>
+          ${htmlCamposFuncoes(usuario.instrumentos)}
+          <p id="mot-erro" class="campo-erro" hidden role="alert"></p>
+          <div class="modal-rodape">
+            <button type="button" class="btn-secundario" ${onde ? 'id="mot-parar"' : 'data-fechar'}>${onde ? 'Não toco mais' : 'Cancelar'}</button>
+            <button type="submit" class="btn-primario">Salvar</button>
+          </div>
+        </form>
+      </div>
+    </div>`);
+  const modal = document.getElementById('modal-onde-toco');
+  const erro  = modal.querySelector('#mot-erro');
+  const mostrar = (msg) => { erro.textContent = msg; erro.hidden = false; };
+  modal.addEventListener('click', ev => { if (ev.target === modal || ev.target.closest('[data-fechar]')) modal.remove(); });
+  const enviar = async (igreja, instrumentos) => {
+    erro.hidden = true;
+    const botoes = modal.querySelectorAll('.modal-rodape button');
+    botoes.forEach(b => { b.disabled = true; });
+    const { error } = await definirOndeToco(igreja, instrumentos);
+    if (error) {
+      botoes.forEach(b => { b.disabled = false; });
+      mostrar(faltouRede(error) ? 'Isto precisa de internet. Conecte e tente de novo.' : error.code === '42501' || error.code === 'P0001' ? error.message : 'Não foi possível salvar agora. Tente de novo.');
+      return;
+    }
+    await DB.usuarios.sincronizarDeRemoto(Auth.usuario.path).catch(() => {});
+    modal.remove();
+    window.__7tomToast?.exibir(igreja ? 'Salvo. Agora você pode entrar nas escalas dessa igreja.' : 'Salvo. Sua conta ficou só de gestão.', 'sucesso');
+    renderizar();
+  };
+  modal.querySelector('#mot-form').addEventListener('submit', ev => {
+    ev.preventDefault();
+    const igreja = modal.querySelector('#mot-igreja').value;
+    const instrumentos = lerFuncoes(ev.target, usuario.instrumentos);
+    if (!igreja) return mostrar('Escolha a igreja.');
+    if (!instrumentos.length) return mostrar('Marque pelo menos um instrumento ou uma voz.');
+    enviar(igreja, instrumentos);
+  });
+  modal.querySelector('#mot-parar')?.addEventListener('click', () => enviar(null, []));
+}
+
 function htmlFormEdicao(usuario) {
   return `
     <div class="modal-overlay" id="modal-editar-perfil" role="dialog"
@@ -381,17 +460,21 @@ const usuarioFinal = {
 
     // O administrador é o suporte, não toca: sem datas em que não pode nem histórico de escalas.
     const ehRoot = usuarioFinal.funcao_id === 'root';
+    // Departamental e Coordenador: só se também tocam ou cantam.
+    const soGestor = ehRoot || (ehCoordenacao(usuarioFinal.papel) && !sessao.tocaEm && !alocacoes.length);
 
     trocarConteudo(tela, `
       <div class="inner-page perfil-inner">
         ${htmlCabecalhoPerfil(usuarioFinal)}
-        ${htmlAcoesRapidas(ehRoot)}
-        ${ehRoot ? '' : htmlIndisponibilidade(minhasIndisp) + htmlHistoricoParticipacoes(alocacoes, escalas)}
+        ${htmlAcoesRapidas(ehRoot, ehCoordenacao(usuarioFinal.papel))}
+        ${ehCoordenacao(usuarioFinal.papel) ? htmlTambemToco(usuarioFinal) : ''}
+        ${soGestor ? '' : htmlIndisponibilidade(minhasIndisp) + htmlHistoricoParticipacoes(alocacoes, escalas)}
       </div>
     `);
 
     _vincularEventos(tela, usuarioFinal);
     _vincularIndisponibilidade(tela, sessao.cpf);
+    tela.querySelector('#btn-tambem-toco')?.addEventListener('click', () => _abrirOndeToco(usuarioFinal));
 
   } catch (erro) {
     console.error('[TelaPerfil 7° Tom]', erro);
@@ -514,7 +597,7 @@ function _abrirModalEdicao(tela, usuario) {
     const nome = (fd.get('nome') ?? '').trim();
     if (!nome) { form.querySelector('#fp-nome')?.focus(); return; }
 
-    const instrumentos = usuario.funcao_id === 'root' ? (usuario.instrumentos ?? [])
+    const instrumentos = usuario.funcao_id === 'root' || ehCoordenacao(usuario.papel) ? (usuario.instrumentos ?? [])
       : lerFuncoes(form, usuario.instrumentos);
 
     const btn = document.getElementById('btn-salvar-perfil');

@@ -99,8 +99,11 @@ function abrirEscolha(lista) {
   busca.focus();
 }
 
-/** @returns {Promise<string>} motivo de não ter trocado, ou '' */
-export async function trocar(novo) {
+/**
+ * @param {{ ficar?: boolean }} [opcoes]  true = quem chamou escolhe a tela seguinte
+ * @returns {Promise<string>} motivo de não ter trocado, ou ''
+ */
+export async function trocar(novo, { ficar = false } = {}) {
   trocando = true;
   const r = await DB.trocarIgreja(Auth.usuario.path, novo).catch(e => { console.error('[IgrejaAtiva]', e); return { ok: false }; });
   trocando = false;
@@ -108,6 +111,7 @@ export async function trocar(novo) {
   if (!r.ok) return r.erro || 'Não foi possível trocar de igreja agora. Tente de novo.';
   await Agenda.carregarAgenda();
   avisar(`Agora você está em ${nomeIgreja(novo)}.`, 'sucesso');
+  if (ficar) return '';
   // Uma escala ou cifra aberta era da outra igreja.
   if (Router.rotaAtual === 'dashboard') TelaDashboard.renderizar();
   else Router.navegar('dashboard', {}, true);

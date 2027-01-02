@@ -78,6 +78,7 @@ function salvarSessao(usuario) {
     instrumento_principal: usuario.instrumento_principal ?? null,
     path:                  usuario.path,
     igrejas:               usuario.igrejas ?? null,   // Departamental e Coordenador: as que podem abrir
+    tocaEm:                usuario.toca_em ?? null,   // idem: igreja em que também tocam ou cantam
     senhaProvisoria:       usuario.senha_provisoria ?? false,
     iniciadaEm:            new Date().toISOString(),
   };
@@ -457,9 +458,10 @@ async function _atualizarSessao(u) {
   const path  = u.path  ?? _sessaoAtual.path;
   const nome  = nomeDaqui ? _sessaoAtual.nome : u.nome ?? _sessaoAtual.nome;
   const igrejas = u.igrejas ?? null;
+  const tocaEm  = u.tocaEm ?? null;
   if (papel === _sessaoAtual.papel && path === _sessaoAtual.path && nome === _sessaoAtual.nome
-    && String(igrejas ?? '') === String(_sessaoAtual.igrejas ?? '')) return;
-  _sessaoAtual = { ..._sessaoAtual, papel, funcao_id: papel, path, nome, igrejas };
+    && tocaEm === (_sessaoAtual.tocaEm ?? null) && String(igrejas ?? '') === String(_sessaoAtual.igrejas ?? '')) return;
+  _sessaoAtual = { ..._sessaoAtual, papel, funcao_id: papel, path, nome, igrejas, tocaEm };
   localStorage.setItem(CHAVE_SESSAO, JSON.stringify(_sessaoAtual));
   Router.definirUsuario(_sessaoAtual);
   emitir('7tom:sessao-mudou');

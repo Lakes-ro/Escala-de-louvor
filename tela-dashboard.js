@@ -28,7 +28,6 @@ import { esc } from './seguranca.js';
 import { comecarTela, trocarConteudo } from './desenho.js';
 import { nomeMusico } from './funcoes.js';
 import { NOME_PAPEL, ehCoordenacao } from './papeis.js';
-import { htmlCartaoIgrejas, preencherCartaoIgrejas } from './cartao-igrejas.js';
 
 
 /* ═══════════════════════════════════════════════════════════════════
@@ -466,6 +465,15 @@ async function renderizar({ silencioso = false } = {}) {
     return gestao.renderizar(tela, { silencioso });
   }
 
+  // Departamental e Coordenador são gestores de várias igrejas: veem a região inteira.
+  if (ehCoordenacao(usuario.papel)) {
+    const [regiao, alteracoes] = await Promise.all([import('./tela-regiao.js'), _carregarAlteracoesBanda()]);
+    return regiao.renderizar(tela, {
+      alteracoes: htmlAlteracoesBanda(alteracoes),
+      vincular: (t) => { _vincularNavegacao(t); _vincularAlteracoes(t); },
+    }, { silencioso });
+  }
+
   if (!silencioso) comecarTela(tela, 'inicio', `
     <div class="dash-carregando" role="status" aria-live="polite">
       <span class="sr-only">Carregando painel…</span>
@@ -502,7 +510,6 @@ async function renderizar({ silencioso = false } = {}) {
     const html = `
       <div class="dash-inner">
         ${htmlSaudacao(usuario)}
-        ${ehCoordenacao(usuario.papel) ? htmlCartaoIgrejas() : ''}
         ${htmlAlteracoesBanda(alteracoes)}
         ${htmlMinhasEscalas(minhas)}
         ${htmlProximoEvento(proximoItem)}
@@ -516,11 +523,7 @@ async function renderizar({ silencioso = false } = {}) {
 
     // Registra listeners nos botões de navegação
     _vincularNavegacao(tela);
-    preencherCartaoIgrejas(tela);
-    tela.querySelector('#btn-alteracoes-vistas')?.addEventListener('click', async () => {
-      await DB.alteracoesBanda.marcarVistas();
-      renderizar();
-    });
+    _vincularAlteracoes(tela);
 
   } catch (erro) {
     console.error('[Dashboard 7° Tom] Erro ao renderizar:', erro);
@@ -543,6 +546,13 @@ async function renderizar({ silencioso = false } = {}) {
 /* ═══════════════════════════════════════════════════════════════════
    ■ LISTENERS INTERNOS
 ═══════════════════════════════════════════════════════════════════ */
+
+function _vincularAlteracoes(tela) {
+  tela.querySelector('#btn-alteracoes-vistas')?.addEventListener('click', async () => {
+    await DB.alteracoesBanda.marcarVistas();
+    renderizar();
+  });
+}
 
 /**
  * Vincula todos os botões [data-navegar] ao Router.

@@ -38,7 +38,7 @@ const LIMITE_MS     = 15 * 1000;
 const LIMITE_LONGO  = 60 * 1000;
 const LONGAS        = /sincronizar|copia_seguranca|listar_extras/;
 /** A pessoa está esperando por estas e elas não têm versão offline: sempre tentam. */
-const SEMPRE_TENTAR = /^sessao_|senha|membro|copia|(salvar|confirmar|remover)_igreja/;
+const SEMPRE_TENTAR = /^sessao_|senha|membro|copia|(salvar|confirmar|remover)_igreja|onde_toco/;
 
 let _semRedeAte = 0;      // até quando nem tentar
 let _tentarAte  = 0;      // a pessoa pediu para tentar: ignora o "offline" do navegador
@@ -205,6 +205,7 @@ const _linhaMembro = (m) => ({
   path: m.path ?? _eu?.path ?? '', ativo: m.ativo !== false, senha_provisoria: !!m.senhaProvisoria,
   cpf_mascarado: m.cpfMascarado ?? null,   // só vem para Diretor(a)/root, já mascarado pelo servidor
   alcance: m.alcance ?? null,               // igrejas de quem é Departamental ou Coordenador (só vem para quem está acima)
+  toca: !!m.toca,                           // Departamental ou Coordenador que também toca ou canta nesta igreja
   escalavel: m.escalavel !== false,         // false = conta de gestão de quem tem conta de músico no mesmo CPF
 });
 const _linhaMusica = (m) => ({
@@ -260,7 +261,7 @@ const _traducoes = {
     const u = d.usuario;
     return _ok([{
       uid: u.uid, cpf: u.cpf ?? cpf_input, nome: u.nome, email: null, funcao_id: u.papel,
-      path: u.path, igrejas: u.igrejas ?? null, instrumento_principal: u.instrumentoPrincipal ?? null,
+      path: u.path, igrejas: u.igrejas ?? null, toca_em: u.tocaEm ?? null, instrumento_principal: u.instrumentoPrincipal ?? null,
       senha_provisoria: !!u.senhaProvisoria, ativo: u.ativo !== false,
     }]);
   },
@@ -574,6 +575,16 @@ export async function salvarCoordenacao(conta, senhaConfirmacao) {
     ativo_input: conta.ativo !== false, senha_inicial_input: conta.senhaInicial || null,
   });
   if (!r.error && !r.data?.erro) _invalidarLeitura();
+  return r;
+}
+
+/** Painel de gestor: todas as igrejas que a pessoa acompanha. */
+export const carregarPainelRegiao = () => _api('api_painel_regiao', { token_input: _token });
+
+/** Igreja em que também toca ou canta (null = só coordena). */
+export async function definirOndeToco(igreja, instrumentos) {
+  const r = await _api('api_definir_onde_toco', { token_input: _token, igreja_input: igreja, instrumentos_input: instrumentos });
+  if (!r.error) { _invalidarLeitura(); _avisarUsuarioAtual(r.data); }
   return r;
 }
 

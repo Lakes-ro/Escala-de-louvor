@@ -32,7 +32,7 @@ import { abrirCopiaSeguranca } from './copia-seguranca.js';
 import { htmlCartaoIgrejas, preencherCartaoIgrejas } from './cartao-igrejas.js';
 import { htmlSecaoLinks, preencherLinks } from './painel-links.js';
 
-const DIA_MS = 86400000;
+export const DIA_MS = 86400000;
 const TIPO = Object.freeze({
   erro:   { rotulo: 'Erro do servidor',  cls: 'acessos-badge-off' },
   tela:   { rotulo: 'Erro na tela',      cls: 'acessos-badge-off' },
@@ -47,14 +47,14 @@ let _salvoEm = null;   // preenchido quando o painel veio da cópia guardada no 
 const _abertas = new Set();   // partes do sistema que estão abertas na tela
 
 /* ─── Utilitários ────────────────────────────────────────────────── */
-const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
+export const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
 const igreja = (path) => esc(nomeIgreja(path) || 'Sem igreja');
 const dia    = (iso) => esc(Agenda.formatarDataExibicao(iso));
 // Escala sem título próprio vem com o código do culto (ex.: sabado-manha).
-const tituloEscala = (t) => (/^(sabado-manha|domingo-noite|quarta-noite|ensaio-sexta|ensaio-extra|evento-especial|semanal-\d+)$/.test(t) ? Agenda.rotuloCulto(t) : t);
+export const tituloEscala = (t) => (/^(sabado-manha|domingo-noite|quarta-noite|ensaio-sexta|ensaio-extra|evento-especial|semanal-\d+)$/.test(t) ? Agenda.rotuloCulto(t) : t);
 const soma   = (lista) => lista.reduce((t, f) => t + Number(f.vezes), 0);
 
-function quando(iso) {
+export function quando(iso) {
   if (!iso) return 'nunca';
   const min = Math.floor((Date.now() - new Date(iso)) / 60000);
   if (min < 2)     return 'agora há pouco';
@@ -65,12 +65,12 @@ function quando(iso) {
   return new Date(iso).toLocaleDateString('pt-BR');
 }
 
-const secao = (id, titulo, total, corpo) => `
+export const secao = (id, titulo, total, corpo) => `
   <section class="dash-secao gestao-secao" id="${id}" aria-labelledby="${id}-titulo">
     <h2 class="dash-secao-titulo" id="${id}-titulo">${titulo}${total ? ` <span class="escala-secao-contagem">${total}</span>` : ''}</h2>
     ${corpo}
   </section>`;
-const emOrdem = (texto) => `<p class="gestao-ok">${texto}</p>`;
+export const emOrdem = (texto) => `<p class="gestao-ok">${texto}</p>`;
 
 /* ─── Seções ─────────────────────────────────────────────────────── */
 function htmlResumo(d, totalConflitos) {
@@ -151,7 +151,9 @@ function htmlPartes(d) {
     <p class="campo-dica">Falhas registradas desde ${desde}. Falta de internet e senha errada não contam.</p>`);
 }
 
-function htmlConflitos(c, total) {
+export const totalConflitos = (c) => c.duplas.length + c.naoPodem.length + c.desativados.length;
+
+export function htmlConflitos(c, total) {
   const item = (titulo, badge, linhas) => `
     <li class="gestao-item">
       <span class="chamado-item-topo"><strong>${titulo}</strong><span class="badge acessos-badge-aviso">${badge}</span></span>
@@ -211,7 +213,7 @@ function htmlFerramentas(d) {
 /* ─── Renderização ───────────────────────────────────────────────── */
 function desenhar(tela) {
   const d = _dados;
-  const total = d.conflitos.duplas.length + d.conflitos.naoPodem.length + d.conflitos.desativados.length;
+  const total = totalConflitos(d.conflitos);
   const em   = new Date(d.servidorEm);
   const hora = em.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
   const quandoFoi = _salvoEm ? `guardado em ${em.toLocaleDateString('pt-BR')} às ${hora}` : `atualizado às ${hora}`;
@@ -246,6 +248,12 @@ function detalhes(f) {
   ].filter(Boolean).join('\n');
 }
 
+/** Números do resumo: levam à seção deles. */
+export function irPara(tela) {
+  tela.querySelectorAll('[data-ir]').forEach(b => b.addEventListener('click', () =>
+    document.getElementById(b.dataset.ir)?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' })));
+}
+
 function vincular(tela) {
   const aviso = (texto, tipo) => window.__7tomToast?.exibir(texto, tipo);
   const falhaDe = (id) => _dados.falhas.find(f => f.ids[0] === Number(id));
@@ -255,8 +263,7 @@ function vincular(tela) {
     renderizar(tela, { silencioso: true });
   });
   tela.querySelector('#gestao-copia').addEventListener('click', () => abrirCopiaSeguranca(tela));
-  tela.querySelectorAll('[data-ir]').forEach(b => b.addEventListener('click', () =>
-    document.getElementById(b.dataset.ir)?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' })));
+  irPara(tela);
   tela.querySelectorAll('[data-rota]').forEach(b => b.addEventListener('click', () => Router.navegar(b.dataset.rota)));
   tela.querySelectorAll('[data-chamado]').forEach(b => b.addEventListener('click', () => Router.navegar('suporte', { id: b.dataset.chamado })));
   tela.querySelectorAll('.gestao-parte').forEach(el => el.addEventListener('toggle', () =>
